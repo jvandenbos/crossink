@@ -75,17 +75,12 @@ void BookOrbitHomeRefreshActivity::onScanProgress(void* context, const BookOrbit
 }
 
 void BookOrbitHomeRefreshActivity::setScanSummary(const BookOrbitDeviceScan::Summary& summary) {
-  summaryLines[0].clear();
-  summaryLines[1].clear();
+  summaryLine.clear();
   if (summary.recognised == 0) return;
   char line[96];
-  snprintf(line, sizeof(line), tr(STR_BOOKORBIT_SCAN_RESULT_FORMAT), static_cast<int>(summary.recognised),
-           static_cast<int>(summary.moved));
-  summaryLines[0] = line;
-  if (summary.duplicates > 0) {
-    snprintf(line, sizeof(line), tr(STR_BOOKORBIT_SCAN_DUPLICATES_FORMAT), static_cast<int>(summary.duplicates));
-    summaryLines[1] = line;
-  }
+  // Older SD language packs also expect a count of moved books.
+  snprintf(line, sizeof(line), tr(STR_BOOKORBIT_SCAN_RESULT_FORMAT), static_cast<int>(summary.recognised), 0);
+  summaryLine = line;
 }
 
 void BookOrbitHomeRefreshActivity::runRefresh() {
@@ -116,12 +111,11 @@ void BookOrbitHomeRefreshActivity::runRefresh() {
   }
   LOG_INF("BookOrbit", "Home refresh over (ok=%d, free=%u maxAlloc=%u)", refreshed, ESP.getFreeHeap(),
           ESP.getMaxAllocHeap());
-  if (refreshed && summaryLines[0].empty()) {
+  if (refreshed && summaryLine.empty()) {
     silentRestart();
     return;
   }
   if (refreshed) {
-    // Books moved or deleted on the card: say so before Home shows them in their new place.
     LOG_INF("BookOrbit", "Home refresh: showing the card scan's summary");
     state = State::ScanSummary;
     summaryAt = millis();
@@ -173,7 +167,7 @@ void BookOrbitHomeRefreshActivity::render(RenderLock&&) {
           done = scanDone;
           total = scanTotal;
           break;
-        case BookOrbitDeviceScan::Step::Filing:
+        case BookOrbitDeviceScan::Step::Matching:
           status = tr(STR_BOOKORBIT_SCAN_FILING);
           done = scanDone;
           total = scanTotal;
@@ -218,9 +212,8 @@ void BookOrbitHomeRefreshActivity::render(RenderLock&&) {
                         done, total);
     y += PROGRESS_BAR_HEIGHT + gap;
   }
-  for (const std::string& summary : summaryLines) {
-    if (!showSummary || summary.empty()) continue;
-    y += UITheme::drawCenteredWrappedText(renderer, text, UI_10_FONT_ID, y, summary.c_str(), 3) + gap;
+  if (showSummary && !summaryLine.empty()) {
+    UITheme::drawCenteredWrappedText(renderer, text, UI_10_FONT_ID, y, summaryLine.c_str(), 3);
   }
   renderer.displayBuffer();
 }

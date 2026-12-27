@@ -5,6 +5,21 @@ records only its own additions. Each release states the CrossInk version it is b
 on; for everything inherited from upstream, see the
 [CrossInk changelog](https://github.com/uxjulia/CrossInk/blob/main/CHANGELOG.md).
 
+## [v2.0.0+bookorbit.2.jan.2] - 2026-12-27
+
+Based on CrossInk v2.0.0 and the BookOrbit integration.
+
+### Added
+
+- EPUB return points, pins, sentence clippings and offline Earlier mentions. Quiet reading and Quiet Home are opt-in. A desktop tool previews passages and optionally exports Nell bookmarks.
+
+### Fixed
+
+- Zero brightness, paused gestures and failed storage flush handling.
+- Interrupted book replacements retain their recovery copy. Catalog scans leave files in place. Smart sync progress markers separate accounts and servers.
+- Home layout edits retain a fallback copy and offer retry or discard on save failure.
+- Unaligned image decoder accesses and short JPEG prefix shifts, host test resource ownership and repeated power manager initialization. Update checks follow this fork.
+
 ## [v2.0.0+bookorbit.2.jan.1] - 2026-12-27
 
 Based on CrossInk v2.0.0.

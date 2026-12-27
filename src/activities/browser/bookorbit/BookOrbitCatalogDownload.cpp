@@ -167,7 +167,11 @@ HttpDownloader::DownloadError transfer(const int64_t bookId, const int64_t fileI
 
   // A replacement a reset interrupted: this download would drop its old copy
   // (DownloadFileSwap::recover, keepReplaced below), so the state that copy holds moves first.
-  if (BookUpdateMigration::pending(finalPath)) BookUpdateMigration::begin(finalPath, /*renderCacheIsOld=*/false);
+  if (BookUpdateMigration::pending(finalPath) &&
+      (!BookUpdateMigration::begin(finalPath, /*renderCacheIsOld=*/false) || BookUpdateMigration::pending(finalPath))) {
+    LOG_ERR("BookOrbit", "Previous book update needs to finish before downloading %s", finalPath.c_str());
+    return HttpDownloader::FILE_ERROR;
+  }
 
   HttpDownloader::DownloadOptions downloadOptions;
   downloadOptions.shouldCancel = pollCancel;
@@ -320,15 +324,16 @@ HttpDownloader::DownloadError transfer(const int64_t bookId, const int64_t fileI
   }
 
   if (result == HttpDownloader::OK) {
-    // A copy it replaced hands its state to the new one; that also clears the render cache.
-    if (BookUpdateMigration::pending(finalPath)) {
-      BookUpdateMigration::begin(finalPath, /*renderCacheIsOld=*/true);
-    } else {
-      clearBookCache(finalPath);
-    }
+    // The file is published even when migrating its annotations needs a retry.
     BookOrbitDownloadIndex::record(bookId, finalPath);
     // A new book, or new contents under a known path: the Library's index is stale.
     library::invalidateLibraryIndex();
+    // A copy it replaced hands its state to the new one; that also clears the render cache.
+    if (BookUpdateMigration::pending(finalPath)) {
+      if (!BookUpdateMigration::begin(finalPath, /*renderCacheIsOld=*/true)) return HttpDownloader::FILE_ERROR;
+    } else {
+      clearBookCache(finalPath);
+    }
   }
   return result;
 }

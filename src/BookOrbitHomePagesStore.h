@@ -162,6 +162,9 @@ struct DefaultInputs {
   bool highlight = false;  // the snapshot carries a highlight of the day
 };
 
+// An optional preset. Never overwrite a customised first page.
+bool useQuietHome(Config& config);
+
 // The template's screen. An Empty page is a mosaic left to fill.
 Page defaultPage(Template origin, const DefaultInputs& inputs);
 

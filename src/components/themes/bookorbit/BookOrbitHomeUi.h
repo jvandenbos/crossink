@@ -33,9 +33,10 @@ class BookOrbitHomeUi final {
   using Source = BookOrbitHomeSource;
 
   static constexpr int MAX_BOOKS = BookOrbitHomeLayout::kMaxBooks;
-  static constexpr int TAP_PREVIOUS_PAGE = 100;  // the previous layout while editing
-  static constexpr int TAP_NEXT_PAGE = 101;      // the next layout while editing
-  static constexpr int TAP_DONE = 102;           // ends the edit or the drawing
+  static constexpr int TAP_PREVIOUS_PAGE = 120;  // the previous layout while editing
+  static constexpr int TAP_NEXT_PAGE = 121;      // the next layout while editing
+  static constexpr int TAP_MENU = 122;
+  static constexpr int TAP_DONE = 123;           // ends the edit or the drawing
 
   BookOrbitHomeUi(GfxRenderer& renderer, const MappedInputManager& mappedInput);
 
@@ -77,6 +78,10 @@ class BookOrbitHomeUi final {
   // Whether a page of that template shows with what Home has now.
   bool templateShown(BookOrbitHomePages::Template origin) const;
   void resetPage();
+  void useQuietHome();
+  bool saveFailed() const { return unsaved; }
+  void retrySave() { savePages(); }
+  void discardChanges() { unsaved = false; }
   // A page of that template after the one on screen; its number, or -1 when full.
   int addPage(BookOrbitHomePages::Template origin, const char* name);
   void renamePage(const char* name);
@@ -155,7 +160,7 @@ class BookOrbitHomeUi final {
   void drawTitle(int page) const;
   void paintPage(int page);
   void drawTopBar() const;
-  void drawNavigation(int page) const;
+  void drawNavigation() const;
   void drawRing(int stopIndex, bool state) const;
   void registerTouchTargets() const;
   uint32_t framebufferHash() const;
@@ -170,6 +175,7 @@ class BookOrbitHomeUi final {
   BookOrbitHomePages::Config config;
   std::array<BookOrbitHomePages::Page, BookOrbitHomePages::kMaxPages> pages{};
   bool showRing = false;
+  bool unsaved = false;
 
   // The page being edited, -1 for none; its widgets and their shelves in reading order,
   // those past the layout's slots included; the page as it was.

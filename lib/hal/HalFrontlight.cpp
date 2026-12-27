@@ -16,14 +16,16 @@ void HalFrontlight::begin(const uint8_t brightness, const uint8_t warmth, const 
   if (!manager.present()) {
     return;
   }
-  lastBrightness = brightness > 100 ? 100 : brightness;
+  // Legacy zero-level settings have no positive value to restore. Keep the next On dim.
+  lastBrightness = brightness == 0 ? 1 : (brightness > 100 ? 100 : brightness);
   manager.setColorTemperature(warmth > 100 ? 100 : warmth);
-  lit = on;
+  lit = on && brightness != 0;
   manager.setBrightness(lit ? lastBrightness : 0);
   LOG_INF("LIGHT", "Frontlight up: %u%% warm=%u%% %s", lastBrightness, manager.colorTemperature(), lit ? "on" : "off");
 }
 
 void HalFrontlight::setBrightness(const uint8_t percent) {
+  if (percent == 0) return setOn(false);
   lastBrightness = percent > 100 ? 100 : percent;
   if (lit) {
     manager.setBrightness(lastBrightness);

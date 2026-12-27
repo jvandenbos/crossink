@@ -121,8 +121,9 @@ bool FrontlightPanelActivity::commitLightEdit() {
   // use the switch value captured at that edit, never the output at shutdown.
   if (!lightEditPending) return false;
   lightEditPending = false;
-  if (SETTINGS.frontlightBrightness == brightness && SETTINGS.frontlightWarmth == warmth) return false;
-  SETTINGS.frontlightBrightness = brightness;
+  const uint8_t restoreLevel = Frontlight.brightness();
+  if (SETTINGS.frontlightBrightness == restoreLevel && SETTINGS.frontlightWarmth == warmth) return false;
+  SETTINGS.frontlightBrightness = restoreLevel;
   SETTINGS.frontlightWarmth = warmth;
   return true;
 }
@@ -146,12 +147,7 @@ void FrontlightPanelActivity::onExternalFrontlightChange() {
 void FrontlightPanelActivity::onBrightnessEvent(const fui::ActionEvent& event, void* user) {
   auto* self = static_cast<FrontlightPanelActivity*>(user);
   if (event.dragPermille < 0) return;
-  self->brightness = percentFromPermille(event.dragPermille);
-  Frontlight.setBrightness(self->brightness);
-  // Adjusting brightness while off is an obvious "I want light" intent.
-  Frontlight.setOn(true);
-  self->observedLightOn = true;
-  self->noteLightEdit();
+  self->applyBrightness(percentFromPermille(event.dragPermille));
 }
 
 void FrontlightPanelActivity::onWarmthEvent(const fui::ActionEvent& event, void* user) {
@@ -182,16 +178,21 @@ void FrontlightPanelActivity::onDismissEvent(const fui::ActionEvent&, void* user
   static_cast<FrontlightPanelActivity*>(user)->close();
 }
 
+void FrontlightPanelActivity::applyBrightness(const uint8_t level) {
+  // The slider can show zero while the HAL keeps the positive level for the next toggle.
+  brightness = level;
+  Frontlight.setBrightness(level);
+  if (level > 0) Frontlight.setOn(true);
+  observedLightOn = Frontlight.isOn();
+  noteLightEdit();
+}
+
 void FrontlightPanelActivity::adjustBrightness(const int delta) {
   int next = static_cast<int>(brightness) + delta;
   if (next < 0) next = 0;
   if (next > 100) next = 100;
   if (next == brightness) return;
-  brightness = static_cast<uint8_t>(next);
-  Frontlight.setBrightness(brightness);
-  Frontlight.setOn(true);
-  observedLightOn = true;
-  noteLightEdit();
+  applyBrightness(static_cast<uint8_t>(next));
   requestUpdate();
 }
 
@@ -208,6 +209,7 @@ void FrontlightPanelActivity::adjustWarmth(const int delta) {
 
 void FrontlightPanelActivity::toggleLight() {
   Frontlight.setOn(!Frontlight.isOn());
+  brightness = Frontlight.brightness();
   observedLightOn = Frontlight.isOn();
   noteLightEdit();
   requestUpdate();
@@ -352,10 +354,7 @@ void FrontlightPanelActivity::loop() {
 
   // A power-button shortcut can change the light globally while this panel is
   // open. Keep the panel's state and eventual persistence in sync.
-  if (!context.showReaderDetails && observedLightOn != Frontlight.isOn()) {
-    observedLightOn = Frontlight.isOn();
-    requestUpdate();
-  }
+  if (!context.showReaderDetails && observedLightOn != Frontlight.isOn()) onExternalFrontlightChange();
 
   const Rect homeButton = homeButtonRect();
   if (context.activeReaderBook &&

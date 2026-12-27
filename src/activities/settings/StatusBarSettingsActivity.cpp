@@ -40,6 +40,7 @@ enum BarItem {
 constexpr int DISPLAY_BATTERY_ROW = 3;
 constexpr int DISPLAY_TEXT_SIZE_ROW = 4;
 constexpr int ROOT_TEXT_SIZE_ROW = 3;
+constexpr int ROOT_QUIET_ROW = 4;
 
 constexpr ReaderStatusBarItem pickerItems[] = {
     ReaderStatusBarItem::Clock,
@@ -122,7 +123,7 @@ const char* thicknessLabel(const uint8_t thickness) {
 
 constexpr StrId textSizeNames[] = {StrId::STR_SMALL, StrId::STR_MEDIUM, StrId::STR_LARGE};
 constexpr StrId rootLabels[] = {StrId::STR_TOP_STATUS_BAR, StrId::STR_BOTTOM_STATUS_BAR, StrId::STR_XTC_STATUS_BAR,
-                                StrId::STR_STATUS_BAR_TEXT_SIZE};
+                                StrId::STR_STATUS_BAR_TEXT_SIZE, StrId::STR_QUIET_READING};
 
 constexpr StrId batteryStyleNames[] = {StrId::STR_BATTERY_ICON_AND_PERCENT, StrId::STR_BATTERY_ICON_ONLY,
                                        StrId::STR_BATTERY_PERCENT_ONLY};
@@ -182,7 +183,7 @@ ReaderStatusBarPosition StatusBarSettingsActivity::selectedPosition() const {
 void StatusBarSettingsActivity::refreshItemCount() {
   visibleItemCount = displayContext ? DISPLAY_TEXT_SIZE_ROW + 1
                      : view == View::Root
-                         ? ROOT_TEXT_SIZE_ROW + 1
+                         ? ROOT_QUIET_ROW + 1
                          : (SETTINGS.readerStatusBar(selectedPosition()).centered ? SEPARATOR : CENTER_ITEMS) + 1;
   selectedIndex = std::clamp(selectedIndex, 0, visibleItemCount - 1);
 }
@@ -276,6 +277,22 @@ void StatusBarSettingsActivity::handleSelection() {
 }
 
 void StatusBarSettingsActivity::openOptionPicker() {
+  if (!displayContext && view == View::Root && selectedIndex == ROOT_QUIET_ROW) {
+    const std::vector<std::string> options = {tr(STR_CANCEL), tr(STR_REPLACE)};
+    optionPopup.show(StrId::STR_REPLACE_BARS, options, 0, [this](const int selected) {
+      if (selected != 1) return;
+      ReaderStatusBarConfig top;
+      top.hidden = true;
+      ReaderStatusBarConfig bottom;
+      bottom.slots[ReaderStatusBarConfig::CENTER] = ReaderStatusBarItem::TimeLeftChapter;
+      SETTINGS.setReaderStatusBar(ReaderStatusBarPosition::Top, top);
+      SETTINGS.setReaderStatusBar(ReaderStatusBarPosition::Bottom, bottom);
+      SETTINGS.saveToFile();
+      requestUpdate();
+    });
+    requestUpdate();
+    return;
+  }
   if ((displayContext && selectedIndex == DISPLAY_TEXT_SIZE_ROW) ||
       (!displayContext && view == View::Root && selectedIndex == ROOT_TEXT_SIZE_ROW)) {
     optionPopup.show(StrId::STR_STATUS_BAR_TEXT_SIZE, textSizeNames, 3,

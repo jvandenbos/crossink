@@ -774,11 +774,9 @@ MappedInputManager::SwipeDir MappedInputManager::wasSwipe() const {
 
 bool MappedInputManager::wasBackGesture() const {
   if (!touchInputEnabled()) return false;
-  // A disabled previous-page swipe must not fall through to Back/Home.
-  if (readerMode && SETTINGS.previousPageGesture != CrossPointSettings::TAP_AND_SWIPE &&
-      SETTINGS.previousPageGesture != CrossPointSettings::SWIPE_ONLY) {
-    return false;
-  }
+  // On the page, ReaderUtils owns both horizontal directions, including paused and RTL
+  // swipes. Menus over the reader still need their ordinary Back gesture.
+  if (readerMode && !readerChild && !isMenuMode()) return false;
   // Back = left-to-right swipe starting near the left edge. Edge-anchored so that
   // mid-screen horizontal swipes stay available to activities that consume
   // SwipeDir::Left/Right (e.g. percent selection, image viewer).

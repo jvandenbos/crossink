@@ -48,5 +48,5 @@ class BookOrbitHomeRefreshActivity final : public Activity {
   unsigned long scanPaintedAt = 0;
   // What the scan did, shown under the covers step and before the restart; empty when it
   // recognised nothing.
-  std::string summaryLines[2];
+  std::string summaryLine;
 };

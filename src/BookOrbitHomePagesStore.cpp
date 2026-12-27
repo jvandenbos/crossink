@@ -1,5 +1,6 @@
 #include "BookOrbitHomePagesStore.h"
 
+#include <AtomicFile.h>
 #include <HalStorage.h>
 #include <Logging.h>
 
@@ -13,6 +14,13 @@ namespace BookOrbitHomePages {
 namespace {
 constexpr char PATH[] = "/.crosspoint/bookorbit_home_pages.bin";
 constexpr char TMP_PATH[] = "/.crosspoint/bookorbit_home_pages.tmp";
+constexpr char BACKUP_PATH[] = "/.crosspoint/bookorbit_home_pages.bin.bak";
+const atomic_file::Operations FILE_OPS{
+    nullptr,
+    [](void*, const char* path) { return Storage.exists(path); },
+    [](void*, const char* path) { return Storage.remove(path); },
+    [](void*, const char* from, const char* to) { return Storage.rename(from, to); },
+};
 constexpr uint32_t MAGIC = 0x50484242;  // "BBHP"
 constexpr uint16_t VERSION = 4;         // 4: named custom layouts
 constexpr size_t HEADER_SIZE = 8;       // magic, version, payload size
@@ -407,6 +415,14 @@ void removeTile(CustomLayout& layout, const int index) {
   layout.slots[--layout.count] = Slot{0, 0, 0, 0};
 }
 
+bool useQuietHome(Config& config) {
+  PageEntry& home = config.pages[0];
+  if (home.flags & PAGE_CUSTOM) return false;
+  home.page = makePage(Layout::Reading, {Widget::CurrentBook, Widget::None, Widget::AlsoReading});
+  home.flags |= PAGE_CUSTOM;
+  return true;
+}
+
 Page defaultPage(const Template origin, const DefaultInputs& inputs) {
   using W = Widget;
   switch (origin) {
@@ -493,9 +509,11 @@ bool sameName(const char* a, const char* b) {
 
 bool load(Config& out) {
   clear(out);
-  if (!Storage.exists(PATH)) return false;
+  // If recovery cannot write (e.g. a read-only card), the backup is still the committed copy.
+  const char* source = atomic_file::recover(FILE_OPS, PATH, BACKUP_PATH) ? PATH : BACKUP_PATH;
+  if (!Storage.exists(source)) return false;
   HalFile file;
-  if (!Storage.openFileForRead("HOME", PATH, file)) {
+  if (!Storage.openFileForRead("HOME", source, file)) {
     LOG_ERR("HOME", "Cannot open the Home pages");
     return false;
   }
@@ -521,6 +539,10 @@ bool load(Config& out) {
 }
 
 bool save(const Config& config) {
+  if (!atomic_file::recover(FILE_OPS, PATH, BACKUP_PATH)) {
+    LOG_ERR("HOME", "Cannot recover the Home pages");
+    return false;
+  }
   HalFile file;
   if (!Storage.openFileForWrite("HOME", TMP_PATH, file)) {
     LOG_ERR("HOME", "Cannot write the Home pages");
@@ -543,15 +565,16 @@ bool save(const Config& config) {
               file.write(reinterpret_cast<const uint8_t*>(layout.slots), SLOTS_SIZE) == SLOTS_SIZE &&
               file.write(reinterpret_cast<const uint8_t*>(layout.name), kNameSize) == kNameSize;
   }
-  file.close();
-  if (!written) {
+  const bool synced = written && file.sync();
+  const bool closed = file.close();
+  if (!synced || !closed) {
     LOG_ERR("HOME", "Cannot write the Home pages");
     Storage.remove(TMP_PATH);
     return false;
   }
-  Storage.remove(PATH);
-  if (!Storage.rename(TMP_PATH, PATH)) {
+  if (!atomic_file::publish(FILE_OPS, PATH, TMP_PATH, BACKUP_PATH)) {
     LOG_ERR("HOME", "Cannot publish the Home pages");
+    Storage.remove(TMP_PATH);
     return false;
   }
   return true;

@@ -54,6 +54,7 @@ class EpubReaderDrawerActivity final : public Activity {
       ReaderDrawerState initialState = initialReaderDrawerState(CROSSINK_APP_CAP_TOUCH),
       std::unique_ptr<EpubReaderPreviewModel> ownedPreviewModel = nullptr);
 
+  void setDetour(bool active) { hasDetour = active; }
   using SaveBookWordHoldAction = bool (*)(void* ctx, uint8_t action);
   // Uses the reader settings context supplied to the constructor.
   void setBookWordHoldAction(uint8_t action, SaveBookWordHoldAction save) {
@@ -104,6 +105,7 @@ class EpubReaderDrawerActivity final : public Activity {
   bool handleHomeGesture() override;
 
  private:
+  bool hasDetour = false;
   using RowId = ReaderDrawerCatalogItem;
 
   using UiApp = freeink::ui::FreeInkApp<48, 11>;

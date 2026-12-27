@@ -107,8 +107,18 @@ struct BookReaderSettingsData {
   uint8_t wordHoldAction = CrossPointSettings::WORD_HOLD_USE_GLOBAL;
 };
 BookReaderSettingsData loadBookReaderSettingsFile(const std::string&) { return {}; }
-struct DictionaryClippingRequest {};
-struct ActivityResult { std::variant<std::monostate, DictionaryClippingRequest> data; };
+struct DictionaryClippingRequest {
+  unsigned firstPageOffset = 0, lastPageOffset = 0, firstPageWordOrdinal = 0, lastPageWordOrdinal = 0;
+};
+enum class StrId { STR_SAVE_CLIPPING };
+enum ClipLabel { STR_CLIP_SELECTION, STR_CLIP_SENTENCE };
+const char* tr(ClipLabel) { return "Clip"; }
+struct OptionSelectionActivity { template<typename... Args> explicit OptionSelectionActivity(Args&&...) {} };
+struct OptionSelectionResult { uint8_t index = 0; };
+struct ActivityResult {
+  std::variant<std::monostate, DictionaryClippingRequest, OptionSelectionResult> data;
+  bool isCancelled = false;
+};
 namespace MemoryBudget { void logHeapShape(const char*) {} }
 void releaseReaderSdFontCachesForLowMemory(GfxRenderer&, const char*, const char*) {}
 void drawToast(GfxRenderer&, int) {}
@@ -158,7 +168,9 @@ struct EpubReaderActivity : Activity {
   void pauseReadingPaceTimer(const char*) {}
   void resumeReadingPaceTimer(const char*) {}
   void clearPendingManualPageTurns() {}
-  void startClipSelection(const DictionaryClippingRequest*) {}
+  void startClipSelection(const DictionaryClippingRequest*, bool = false, bool = false) {}
+  template<typename Callback>
+  void startActivityForResult(std::unique_ptr<OptionSelectionActivity>, Callback) {}
   static std::unique_ptr<Page> reloadDictionaryLookupPageCallback(void*, int) { return {}; }
   template<typename Callback>
   void startActivityForResult(std::unique_ptr<DictionaryWordSelectActivity> child, Callback) {

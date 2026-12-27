@@ -522,7 +522,7 @@ void EpubReaderDrawerActivity::onEnter() {
 #endif
   const ReaderDrawerCatalog catalog = makeReaderDrawerCatalog(
       {hasFootnotes, hasDictionary, hasBookmarks, hasClippings, showReadingPaceReset, stablePageCount > 0,
-       !mappedInput.hasTouchHardware(), globalStatsEnabled, bookStatsEnabled, hasKOReaderSync, true});
+       !mappedInput.hasTouchHardware(), globalStatsEnabled, bookStatsEnabled, hasKOReaderSync, true, true, hasDetour});
   for (size_t tab = 0; tab < rootRows.size(); ++tab) {
     rootRows[tab].reserve(catalog[tab].count);
     rootRows[tab].assign(catalog[tab].items.begin(), catalog[tab].items.begin() + catalog[tab].count);
@@ -1977,6 +1977,18 @@ void EpubReaderDrawerActivity::activateRow(const RowId row) {
     case RowId::Lookup:
       action = EpubReaderMenuAction::LOOKUP;
       break;
+    case RowId::ReturnReading:
+      action = EpubReaderMenuAction::RETURN_READING;
+      break;
+    case RowId::EarlierMentions:
+      action = EpubReaderMenuAction::EARLIER_MENTIONS;
+      break;
+    case RowId::PinPlace:
+      action = EpubReaderMenuAction::PIN_PLACE;
+      break;
+    case RowId::ReturnPin:
+      action = EpubReaderMenuAction::RETURN_PIN;
+      break;
     case RowId::LookupHistory:
       action = EpubReaderMenuAction::LOOKUP_HISTORY;
       break;
@@ -3267,6 +3279,14 @@ const char* EpubReaderDrawerActivity::rowLabel(const RowId row) const {
       return tr(STR_FOOTNOTES);
     case RowId::Lookup:
       return tr(STR_LOOKUP);
+    case RowId::ReturnReading:
+      return tr(STR_RETURN_READING);
+    case RowId::EarlierMentions:
+      return tr(STR_EARLIER_MENTIONS);
+    case RowId::PinPlace:
+      return tr(STR_HOLD_PLACE);
+    case RowId::ReturnPin:
+      return tr(STR_RETURN_PIN);
     case RowId::LookupHistory:
       return tr(STR_LOOKUP_HISTORY);
     case RowId::SaveClipping:

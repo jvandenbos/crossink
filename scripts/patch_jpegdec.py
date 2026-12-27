@@ -31,6 +31,15 @@ PROJECT_DIR = env["PROJECT_DIR"] if env is not None else os.path.dirname(os.path
 PATCH_DIR = os.path.join(PROJECT_DIR, "scripts", "jpegdec_patches")
 
 
+def _patch_reads(header):
+    import importlib.util
+    base = os.path.join(env["PROJECT_DIR"], "scripts") if "env" in globals() and env is not None else os.path.dirname(os.path.abspath(__file__))
+    spec = importlib.util.spec_from_file_location("decoder_reads", os.path.join(base, "decoder_reads.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.patch_reads(header)
+
+
 def patch_jpegdec(env):
     libdeps_dir = os.path.join(env["PROJECT_DIR"], ".pio", "libdeps")
     if not os.path.isdir(libdeps_dir):
@@ -42,6 +51,7 @@ def patch_jpegdec(env):
             continue
         for patch in patches:
             _apply_one(jpeg_dir, patch)
+        _patch_reads(os.path.join(jpeg_dir, "src", "JPEGDEC.h"))
 
 
 def _patch_files():
@@ -135,3 +145,4 @@ elif __name__ == "__main__":
     args = parser.parse_args()
     for patch in _patch_files():
         _apply_one(args.jpeg_dir, patch)
+    _patch_reads(os.path.join(args.jpeg_dir, "src", "JPEGDEC.h"))

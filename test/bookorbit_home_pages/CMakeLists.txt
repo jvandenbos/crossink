@@ -1,12 +1,14 @@
 add_executable(BookOrbitHomePagesTest
   BookOrbitHomePagesTest.cpp
   ${REPO_ROOT}/src/BookOrbitHomePagesStore.cpp
+  ${REPO_ROOT}/lib/Serialization/AtomicFile.cpp
 )
 
 target_include_directories(BookOrbitHomePagesTest PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/stubs
   ${REPO_ROOT}/src
   ${REPO_ROOT}/lib/BookOrbitSync
+  ${REPO_ROOT}/lib/Serialization
 )
 
 target_link_libraries(BookOrbitHomePagesTest PRIVATE

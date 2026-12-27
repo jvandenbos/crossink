@@ -372,3 +372,14 @@ TEST(ReaderDrawerModelTest, CharacterSpacingReservesPreviewAndUsesSliderInput) {
                                              ReaderDrawerCatalogItem::CharacterSpacing));
   EXPECT_TRUE(readerDrawerSliderPreviewsText(ReaderDrawerPane::CharacterSpacing));
 }
+
+TEST(ReaderDrawerModel, ReadingTrailFitsWithAllOptionalRows) {
+  constexpr auto catalog =
+      makeReaderDrawerCatalog({true, true, true, true, true, true, true, true, true, true, true, true, true});
+  const auto& more = catalog[static_cast<size_t>(ReaderDrawerTab::More)];
+  ASSERT_EQ(more.count, 12);
+  EXPECT_EQ(more.items[0], ReaderDrawerCatalogItem::ReturnReading);
+  EXPECT_EQ(more.items[9], ReaderDrawerCatalogItem::EarlierMentions);
+  EXPECT_EQ(more.items[10], ReaderDrawerCatalogItem::PinPlace);
+  EXPECT_EQ(more.items[11], ReaderDrawerCatalogItem::ReturnPin);
+}

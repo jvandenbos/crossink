@@ -1,5 +1,5 @@
 """Books on the card: the download index (BOD2, and the BOD1 of earlier releases), the
-catalog's "On device" list of a large card, the card scan that files books copied there
+catalog's "On device" list of a large card, the card scan that recognises books copied there
 by other means, and moves through the file transfer portal that take a book's state along."""
 
 from __future__ import annotations
@@ -123,19 +123,8 @@ def scenario_catalog_large_local_list() -> None:
 
 
 def scenario_sleep_sync_device_scan() -> None:
-    """Under the BookOrbit theme, the sleep sync recognises books that reached the card by
-    other means, by content hash through the server's match check, and files them where a
-    catalog download would have. Three sleep syncs on one card, the download folder being
-    the SD root. First: two books copied to /Inbox and the open book move to the paths the
-    server's naming template gives them (the open book's state follows it), a book in /Read
-    stays there, and an EPUB the server does not have is left alone and remembered. Every
-    book identified ends up in the download index; the destinations are read back from that
-    index rather than recomputed here. Second, with the index and the scan's state lost (as
-    when the server URL changes) and a stray copy of one book added: the books already in
-    place are not moved again, the stray copy is deleted and the index is rebuilt. Third,
-    with nothing changed: no book is hashed, and only the remembered file's hash goes to the
-    server, to learn whether its library changed. Checked against the firmware's
-    `Device scan:` log lines."""
+    """Sleep sync indexes recognised books in place. Rebuilding the index leaves both
+    copies of a matched book intact and a third scan skips unchanged books."""
     manifest, library = load_seed()
     ids = {f["fileHash"]: item["id"] for item in sim_device(manifest).catalog_manifest()
            for f in item["files"] if f["format"].lower() == "epub"}
@@ -152,7 +141,7 @@ def scenario_sleep_sync_device_scan() -> None:
         fs.update_settings(uiTheme=UI_THEME_BOOKORBIT)
         open_path = fs.open_book(seeded, progress=(4, 0, 1))
 
-        # 1. Misplaced books move to their catalog location.
+        # 1. Recognise the books without changing the card layout.
         misplaced_a = fs.place(LIBRARY / book_a["file"], "/Inbox/a.epub")
         misplaced_c = fs.place(LIBRARY / book_c["file"], "/Inbox/c.epub")
         fs.place(LIBRARY / book_d["file"], "/Read/d.epub")
@@ -160,29 +149,30 @@ def scenario_sleep_sync_device_scan() -> None:
         unknown.write_bytes(b"not a BookOrbit book " * 200)
 
         output = sleep_sync(fs, timeout_s=120)
-        assert "Device scan: asked=5 matched=4 moved=3 duplicates=0 remembered=1" in output, \
+        assert "Device scan: asked=5 matched=4 remembered=1" in output, \
             "first scan differs:\n" + scan_lines(output)
         index = {book_id: path for book_id, path, _ in fs.read_download_index()}
         assert set(index) == {id_a, id_c, id_d, id_open}, f"download index after the first scan: {index}"
         assert index[id_d] == "/Read/d.epub", f"a book in /Read was moved to {index[id_d]}"
         for original, book_id in ((misplaced_a, id_a), (misplaced_c, id_c), (fs.path(open_path), id_open)):
-            assert not original.exists(), f"{original.name} was not moved"
-            assert fs.path(index[book_id]).exists(), f"book {book_id} is not at {index[book_id]}"
+            assert original.exists() and original == fs.path(index[book_id]), f"book {book_id} moved"
         state = json.loads((fs.crosspoint / "state.json").read_text())
         assert state["openEpubPath"] == index[id_open], f"the open book's state stayed at {state['openEpubPath']}"
         assert fs.epub_cache_dir(index[id_open]).exists(), "the open book's cache did not follow it"
         assert unknown.exists(), "an EPUB the server does not have was touched"
 
-        # 2. With the index and the scan state lost, books in place stay put and a stray copy goes.
+        # 2. A rebuild with multiple copies must still leave all files in place.
         fs.download_index.unlink()
         (fs.crosspoint / "bookorbit_recognition.bin").unlink()
         stray_c = fs.place(LIBRARY / book_c["file"], "/Inbox/c copy.epub")
         output = sleep_sync(fs, timeout_s=120)
-        assert "Device scan: asked=6 matched=5 moved=0 duplicates=1 remembered=1" in output, \
+        assert "Device scan: asked=6 matched=5 remembered=1" in output, \
             "second scan differs:\n" + scan_lines(output)
-        assert not stray_c.exists(), "the stray copy of an in-place book was not deleted"
+        assert stray_c.exists() and misplaced_c.exists(), "the scan removed a copy"
         rebuilt = {book_id: path for book_id, path, _ in fs.read_download_index()}
-        assert rebuilt == index, f"the rebuilt index differs: {rebuilt} vs {index}"
+        assert rebuilt.keys() == index.keys()
+        assert fs.path(rebuilt[id_c]) in (misplaced_c, stray_c)
+        assert all(rebuilt[key] == path for key, path in index.items() if key != id_c)
         leftovers = sorted(p.name for p in fs.crosspoint.glob("bookorbit_scan*"))
         assert not leftovers, f"the scan left files behind: {leftovers}"
 
@@ -195,9 +185,7 @@ def scenario_sleep_sync_device_scan() -> None:
 
 
 def scenario_home_refresh_device_scan() -> None:
-    """The Home tile's sync runs the card scan too, in its own network boot: a library book
-    copied to /Inbox moves to its catalog location, a second copy of it is deleted, and the
-    sync ends on a summary of what the scan did before it restarts to Home."""
+    """A Home refresh indexes one of two copies while preserving both at their original paths."""
     manifest, library = load_seed()
     book = library[43]  # outside every seeded range but the collection's
     book_id = next(item["id"] for item in sim_device(manifest).catalog_manifest()
@@ -208,13 +196,14 @@ def scenario_home_refresh_device_scan() -> None:
         copies = [fs.place(LIBRARY / book["file"], f"/Inbox/{name}") for name in ("copied.epub", "copied (1).epub")]
 
         output = run_simulator(fs, input_script=HOME_TILE_SYNC, choice="none", timeout_s=25)
-        assert "Device scan: asked=2 matched=2 moved=1 duplicates=1 remembered=0" in output, \
+        assert "Device scan: asked=2 matched=2 remembered=0" in output, \
             "the Home refresh's scan differs:\n" + "\n".join(
                 line for line in output.splitlines() if "Device scan" in line)
         assert "Home refresh: showing the card scan's summary" in output, "the refresh ended without its summary"
         index = {i: p for i, p, _ in fs.read_download_index()}
         assert book_id in index and fs.path(index[book_id]).exists(), f"the book was not filed: {index}"
-        assert not any(copy.exists() for copy in copies), "a copy stayed in /Inbox"
+        assert all(copy.exists() for copy in copies), "a copy was moved or deleted"
+        assert fs.path(index[book_id]) in copies
 
 
 def scenario_web_move_keeps_book_state() -> None:

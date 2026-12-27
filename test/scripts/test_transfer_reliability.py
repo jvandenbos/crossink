@@ -171,7 +171,8 @@ int main() {
 ''')
 
     def test_long_font_lists_stream_without_truncation(self):
-        writer = between(WEB.read_text(), "class WebJsonWriter", "// WebSocket upload state")
+        header = WEB.with_name("WebJsonWriter.h").read_text()
+        writer = header[header.index("class WebJsonWriter"):]
         self.compile_and_run(r'''
 #include <algorithm>
 #include <cassert>

@@ -45,6 +45,10 @@ struct Download {
 // another book's file supersedes that entry. Past the cap, the oldest entries go.
 void recordAll(const Download* downloads, size_t n);
 
+// Scan results are hints. Keep an existing valid path or the first match in the batch.
+// The batch is compacted in place. No book files are changed.
+void recordRecognised(Download* matches, size_t n);
+
 // recordAll() for one download.
 void record(int64_t bookId, const std::string& path);
 

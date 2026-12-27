@@ -196,11 +196,12 @@ bool applyConfiguredSwipeAction(Activity& activity, ActivityManager& activityMan
       const uint8_t brightness =
           static_cast<uint8_t>(std::clamp(static_cast<int>(Frontlight.brightness()) + delta, 0, 100));
       Frontlight.setBrightness(brightness);
-      Frontlight.setOn(true);
-      SETTINGS.frontlightBrightness = brightness;
-      SETTINGS.frontlightOn = 1;
+      if (brightness > 0) Frontlight.setOn(true);
+      SETTINGS.frontlightBrightness = Frontlight.brightness();
+      SETTINGS.frontlightOn = Frontlight.isOn() ? 1 : 0;
       activity.onExternalFrontlightChange();
-      if (persist && (brightness != previousBrightness || !previousOn)) activityManager.persistGlobalSettings();
+      if (persist && (Frontlight.brightness() != previousBrightness || Frontlight.isOn() != previousOn))
+        activityManager.persistGlobalSettings();
       return true;
     }
     case CrossPointSettings::TWO_FINGER_SWIPE_INCREASE_WARMTH:
@@ -262,7 +263,8 @@ void updateLiveLightSwipe(Activity& activity, ActivityManager& activityManager, 
   const int target = SwipeAdjustment::targetValue(state.initialValue, sign > 0, amount);
   const int current = brightness ? Frontlight.brightness() : Frontlight.warmth();
   const int difference = sign * (target - current);
-  if (difference != 0 || (brightness && amount > 0 && !Frontlight.isOn()))
+  const bool alreadyOff = brightness && target == 0 && !Frontlight.isOn();
+  if (!alreadyOff && (difference != 0 || (brightness && amount > 0 && !Frontlight.isOn())))
     applyConfiguredSwipeAction(activity, activityManager, state.action, difference, false);
   if (brightness && amount == 0 && Frontlight.isOn() != state.initialOn) {
     Frontlight.setOn(state.initialOn);
@@ -520,6 +522,7 @@ void ActivityManager::renderTaskLoop() {
 #if defined(CROSSINK_LANGUAGE_BENCHMARK)
       language_benchmark::beginFrame(currentActivity->name.c_str());
 #endif
+      mappedInput.setReaderChild(!currentActivity->isBookReaderActivity());
       mappedInput.setMenuMode(currentActivity->usesMenuButtonOrientation());
 #if FREEINK_DEVICE_PICCO && CROSSINK_BATTERY_DIAG_LOG
       BatteryDiagnosticLog::beginDisplayFrame();
@@ -578,6 +581,7 @@ void ActivityManager::loop() {
   if (currentActivity) {
     if (mappedInput.isMenuMode() != currentActivity->usesMenuButtonOrientation()) {
       RenderLock lock;
+      mappedInput.setReaderChild(!currentActivity->isBookReaderActivity());
       mappedInput.setMenuMode(currentActivity->usesMenuButtonOrientation());
     }
     mappedInput.setPowerAsConfirmInReaderMode(currentActivity->allowPowerAsConfirmInReaderMode());
@@ -679,6 +683,7 @@ void ActivityManager::processPendingActivities() {
       } else {
         currentActivity = std::move(stackActivities.back());
         stackActivities.pop_back();
+        mappedInput.setReaderChild(!currentActivity->isBookReaderActivity());
         mappedInput.setMenuMode(currentActivity->usesMenuButtonOrientation());
         restoredActivityNeedsRender = true;
 
@@ -827,6 +832,7 @@ void ActivityManager::processPendingActivities() {
 
   if (currentActivity && mappedInput.isMenuMode() != currentActivity->usesMenuButtonOrientation()) {
     RenderLock lock;
+    mappedInput.setReaderChild(!currentActivity->isBookReaderActivity());
     mappedInput.setMenuMode(currentActivity->usesMenuButtonOrientation());
   }
   if (requestedUpdate.exchange(false)) {
@@ -953,10 +959,12 @@ void ActivityManager::exitActivity(const RenderLock& lock) {
 void ActivityManager::enterCurrentActivity() {
   {
     RenderLock lock;
+    mappedInput.setReaderChild(!currentActivity->isBookReaderActivity());
     mappedInput.setMenuMode(currentActivity->usesMenuButtonOrientation());
   }
   currentActivity->onEnter();
   RenderLock lock;
+  mappedInput.setReaderChild(!currentActivity->isBookReaderActivity());
   mappedInput.setMenuMode(currentActivity->usesMenuButtonOrientation());
   enteringActivity = false;
   entryRenderRequested = false;

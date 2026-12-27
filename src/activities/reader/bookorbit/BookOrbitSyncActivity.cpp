@@ -752,8 +752,10 @@ void BookOrbitSyncActivity::onEnter() {
     const uint32_t payload =
         orientationPayload |
         (currentParagraphIndex ? (BOOKORBIT_SYNC_PAYLOAD_HAS_PARAGRAPH | *currentParagraphIndex) : 0);
-    silentRestartToNetwork(NetworkBootTarget::BOOKORBIT_SYNC, payload);
-    return;  // only reached when a deep sleep in progress suppressed the restart
+    // A failed SD flush cancels the reboot. There is no Wi-Fi picker to return to
+    // after the storage alert, so leave Back available on the failure screen.
+    if (!silentRestartToNetwork(NetworkBootTarget::BOOKORBIT_SYNC, payload)) fail(tr(STR_SAVE_PROGRESS_FAILED));
+    return;
   }
 
   sdFontSystem.releaseLoadedFont(renderer);

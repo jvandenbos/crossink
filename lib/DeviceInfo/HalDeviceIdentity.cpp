@@ -18,7 +18,10 @@ bool readEegoUid(char (&uid)[9]) {
     LOG_ERR("ABOUT", "Failed to read EEGO factory UID");
     return false;
   }
-  snprintf(uid, sizeof(uid), "%lu", static_cast<unsigned long>(value));
+  char decimal[11];
+  const int digits = snprintf(decimal, sizeof(decimal), "%lu", static_cast<unsigned long>(value));
+  if (digits <= 0 || digits >= static_cast<int>(sizeof(uid))) return false;
+  for (int i = 0; i <= digits; ++i) uid[i] = decimal[i];
   return true;
 #else
   return false;

@@ -27,6 +27,7 @@ TEST_F(LookupHistoryTest, AppendShortWriteLeavesPriorRecordsAndNextAppendRepairs
   auto entries = LookupHistory::load("/book");
   ASSERT_EQ(entries.size(), 1u);
   EXPECT_EQ(entries[0].word, "first");
+  EXPECT_EQ(LookupHistory::latestWord("/book"), "first");
 
   ASSERT_TRUE(LookupHistory::addWord("/book", "second", LookupHistory::Status::Suggestion));
   EXPECT_EQ(contents(), "first|D\nsecond|S\n");

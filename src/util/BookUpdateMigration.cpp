@@ -85,7 +85,7 @@ bool chapterIdentities(const std::string& zipPath, const std::vector<std::string
   std::sort(sorted, sorted + count, [](const ZipFile::EntryTarget& a, const ZipFile::EntryTarget& b) {
     return a.hash < b.hash || (a.hash == b.hash && a.len < b.len);
   });
-  ZipFile(zipPath).fillEntryIdentities(targets.get(), count, identities.get(), count);
+  if (ZipFile(zipPath).fillEntryIdentities(targets.get(), count, identities.get(), count) < 0) return false;
   for (size_t i = 0; i < count; i++) {
     out[i].crc32 = identities[i].crc32;
     out[i].found = identities[i].found ? 1 : 0;
@@ -105,16 +105,15 @@ bool writeChapters(const std::string& path, const std::vector<Chapter>& chapters
     ok = serialization::tryWritePod(f, c.pathHash) && serialization::tryWritePod(f, c.crc32) &&
          serialization::tryWritePod(f, c.pathLength) && serialization::tryWritePod(f, c.found);
   }
-  f.close();
+  ok = f.close() && ok;
   if (!ok) LOG_ERR("BUM", "Failed writing %s", path.c_str());
   return ok;
 }
 
-// An unreadable list reads as an empty one, which orphans every highlight.
-void readChapters(const std::string& path, std::vector<Chapter>& out) {
+bool readChapters(const std::string& path, std::vector<Chapter>& out) {
   out.clear();
   FsFile f;
-  if (!Storage.openFileForRead("BUM", path, f)) return;
+  if (!Storage.openFileForRead("BUM", path, f)) return false;
   char magic[sizeof(CHAPTERS_MAGIC)] = {};
   uint16_t count = 0;
   bool ok = f.read(magic, sizeof(magic)) == static_cast<int>(sizeof(magic)) &&
@@ -129,34 +128,36 @@ void readChapters(const std::string& path, std::vector<Chapter>& out) {
   }
   f.close();
   if (!ok) {
-    LOG_ERR("BUM", "Unreadable chapter list, every highlight orphaned: %s", path.c_str());
-    out.clear();
+    LOG_ERR("BUM", "Unreadable chapter list: %s", path.c_str());
   }
+  return ok;
 }
 
 // A store under the old hash moves to the new one. One already under the new hash wins: it is
 // the state of the same content, which another copy of it on this card already uses.
-void moveStore(const std::string& from, const std::string& to) {
-  if (!Storage.exists(from.c_str())) return;
+bool moveStore(const std::string& from, const std::string& to) {
+  if (!Storage.exists(from.c_str())) return true;
   if (Storage.exists(to.c_str())) {
     LOG_ERR("BUM", "Not moving %s: %s already exists", from.c_str(), to.c_str());
-    return;
+    return true;
   }
   if (Storage.rename(from.c_str(), to.c_str())) {
     LOG_INF("BUM", "Moved %s -> %s", from.c_str(), to.c_str());
-  } else {
-    LOG_ERR("BUM", "Failed to move %s -> %s", from.c_str(), to.c_str());
+    return true;
   }
+  LOG_ERR("BUM", "Failed to move %s -> %s", from.c_str(), to.c_str());
+  return false;
 }
 
-void carryState(const std::string& bookPath, const std::string& oldCopy, const bool renderCacheIsOld,
+bool carryState(const std::string& bookPath, const std::string& oldCopy, const bool renderCacheIsOld,
                 const std::string& oldHash, const std::string& newHash) {
   LOG_INF("BUM", "%s replaced by a different copy (%s -> %s)", bookPath.c_str(), oldHash.c_str(), newHash.c_str());
   const std::string oldClippings = ClippingStore::storePathForHash(oldHash);
   const std::string newState = BookContentId::stateDirNameForHash(newHash);
 
   // Noted before anything moves. Only highlights can be orphaned, so a book without any skips it.
-  const bool hasHighlights = Storage.exists(oldClippings.c_str());
+  const std::string newClippings = ClippingStore::storePathForHash(newHash);
+  const bool hasHighlights = Storage.exists(oldClippings.c_str()) && !Storage.exists(newClippings.c_str());
   std::vector<Chapter> oldChapters;
   if (hasHighlights) {
     std::vector<std::string> hrefs;
@@ -165,24 +166,24 @@ void carryState(const std::string& bookPath, const std::string& oldCopy, const b
     const bool read = ((renderCacheIsOld && loadSpine(bookPath, false, hrefs)) || loadSpine(oldCopy, true, hrefs)) &&
                       chapterIdentities(oldCopy, hrefs, oldChapters);
     if (!read) {
-      LOG_ERR("BUM", "Could not read the old copy's chapters; every highlight of %s will be orphaned",
-              bookPath.c_str());
-      oldChapters.clear();
+      LOG_ERR("BUM", "Could not read chapters of %s; keeping the old copy for retry", bookPath.c_str());
+      return false;
     }
   }
 
-  moveStore(oldClippings, ClippingStore::storePathForHash(newHash));
-  moveStore(BookmarkStore::storePathForHash(oldHash), BookmarkStore::storePathForHash(newHash));
-  moveStore(BookContentId::stateDirNameForHash(oldHash), newState);
-
-  if (hasHighlights && (Storage.exists(newState.c_str()) || Storage.mkdir(newState.c_str()))) {
-    writeChapters(newState + CHAPTERS_FILE, oldChapters);
+  // Publish the comparison data before moving clippings. A reset can then
+  // always resume from either the old clippings or the saved chapter list.
+  if (!moveStore(BookContentId::stateDirNameForHash(oldHash), newState)) return false;
+  if (hasHighlights) {
+    if (!Storage.exists(newState.c_str()) && !Storage.mkdir(newState.c_str())) return false;
+    if (!writeChapters(newState + CHAPTERS_FILE, oldChapters)) return false;
+    if (!moveStore(oldClippings, newClippings)) return false;
   }
+  if (!moveStore(BookmarkStore::storePathForHash(oldHash), BookmarkStore::storePathForHash(newHash))) return false;
   // Every highlight and bookmark goes up again: the server kept none of an outdated copy's, and
   // v1.6.1+bookorbit.7 counted some as sent anyway. Its merge keeps one of each, and what it
   // sent down itself stays here (sendable only when made here).
-  BookOrbitAnnotationStore::rewindWatermark(newState);
-  BookOrbitBookmarkStore::rewindWatermark(newState);
+  return BookOrbitAnnotationStore::rewindWatermark(newState) && BookOrbitBookmarkStore::rewindWatermark(newState);
 }
 }  // namespace
 
@@ -190,36 +191,54 @@ bool BookUpdateMigration::pending(const std::string& bookPath) {
   return Storage.exists((bookPath + REPLACED_SUFFIX).c_str());
 }
 
-void BookUpdateMigration::begin(const std::string& bookPath, const bool renderCacheIsOld) {
+bool BookUpdateMigration::begin(const std::string& bookPath, const bool renderCacheIsOld) {
   const std::string oldCopy = bookPath + REPLACED_SUFFIX;
+  // A reset between the two publish renames leaves the only complete book
+  // at .old. Put it back before a retry can discard it or start a transfer.
+  if (!Storage.exists(bookPath.c_str())) {
+    if (Storage.rename(oldCopy.c_str(), bookPath.c_str())) return true;
+    LOG_ERR("BUM", "Cannot restore %s", oldCopy.c_str());
+    return false;
+  }
   const std::string oldHash = KOReaderDocumentId::calculate(oldCopy);
   // The memo's size check would miss a replacement of the same size.
   BookContentId::forget(bookPath);
   const std::string newHash = BookContentId::contentHash(bookPath);
   if (oldHash.empty() || newHash.empty()) {
     LOG_ERR("BUM", "Cannot hash both copies of %s; its local state stays with the old copy", bookPath.c_str());
-  } else if (oldHash != newHash) {
-    carryState(bookPath, oldCopy, renderCacheIsOld, oldHash, newHash);
+    return false;
   }
-  // Last: a reset before this point finds the old copy and runs it all again.
-  clearBookCache(bookPath);
-  if (!Storage.remove(oldCopy.c_str())) LOG_ERR("BUM", "Could not remove %s", oldCopy.c_str());
+  if (oldHash != newHash && !carryState(bookPath, oldCopy, renderCacheIsOld, oldHash, newHash)) return false;
+  if (!clearBookCachePreservingUserState(bookPath)) return false;
+  // Keep the backup through the comparison when highlights need one.
+  if (Storage.exists((BookContentId::stateDirNameForHash(newHash) + CHAPTERS_FILE).c_str())) return true;
+  if (Storage.remove(oldCopy.c_str())) return true;
+  LOG_ERR("BUM", "Could not remove %s", oldCopy.c_str());
+  return false;
 }
 
-void BookUpdateMigration::finish(const Epub& epub) {
+bool BookUpdateMigration::finish(const Epub& epub) {
   const std::string stateDir = BookContentId::bookStateDirName(epub.getPath());
-  if (stateDir.empty()) return;
+  if (stateDir.empty()) return !pending(epub.getPath());
   const std::string path = stateDir + CHAPTERS_FILE;
-  if (!Storage.exists(path.c_str())) return;
+  if (!Storage.exists(path.c_str())) return true;
 
   std::vector<Chapter> before;
-  readChapters(path, before);
+  if (!readChapters(path, before)) {
+    // A torn list after moving the clippings no longer has an old clipping
+    // store to trigger carryState(). The retained book still has its spine.
+    const std::string oldCopy = epub.getPath() + REPLACED_SUFFIX;
+    std::vector<std::string> hrefs;
+    if (!Storage.exists(oldCopy.c_str()) || !loadSpine(oldCopy, true, hrefs) ||
+        !chapterIdentities(oldCopy, hrefs, before))
+      return false;
+  }
   std::vector<Chapter> after;
   if (!before.empty()) {
     std::vector<std::string> hrefs;
     if (!spineHrefs(epub, hrefs) || !chapterIdentities(epub.getPath(), hrefs, after)) {
       LOG_ERR("BUM", "Could not read the chapters of %s; compared at its next open", epub.getPath().c_str());
-      return;
+      return false;
     }
   }
   // An empty list stands for "not compared": every chapter counts as changed.
@@ -232,7 +251,8 @@ void BookUpdateMigration::finish(const Epub& epub) {
   LOG_INF("BUM", "%u of %u chapters changed (new copy has %u)", static_cast<unsigned>(changedCount),
           static_cast<unsigned>(before.size()), static_cast<unsigned>(after.size()));
   if (changedCount > 0 && !ClippingStore::markOrphanedChapters(epub.getPath(), changed.data(), changed.size())) {
-    return;  // compared again at the next open
+    return false;  // compared again at the next open
   }
-  Storage.remove(path.c_str());
+  if (!Storage.remove(path.c_str())) return false;
+  return !pending(epub.getPath()) || Storage.remove((epub.getPath() + REPLACED_SUFFIX).c_str());
 }

@@ -14,13 +14,12 @@ class Epub;
  * and the book would open with none of them.
  *
  * Two steps, so neither needs more than a cached book's open:
- * - begin(), once the new copy is in place and the old one waits at "<book>.old"
- *   (HttpDownloader's keepReplaced): moves the stores to the new hash, notes which ZIP entry
+ * - begin() restores a lone "<book>.old". When both copies exist it moves the stores
+ *   to the new hash, notes which ZIP entry
  *   (path and CRC-32) each chapter of the old copy read, rewinds the upload watermarks so the
  *   server gets every highlight and bookmark again, clears the render cache and removes the
- *   old copy. The old spine comes from the render cache built for the old copy, so nothing is
- *   parsed. A reset before it ends leaves "<book>.old", and the next open of the book, or the
- *   next download to its path, runs it again.
+ *   old copy unless a chapter comparison still needs to finish. A reset before it ends
+ *   leaves "<book>.old", and the next open of the book or download to its path retries it.
  * - finish(), when the reader opens the new copy: a highlight keeps its place when its spine
  *   slot reads the same entry with the same CRC-32 in both copies; any other is marked orphaned
  *   (ClippingStore::markOrphanedChapters): still listed, never drawn, jumped to or synced.
@@ -36,9 +35,10 @@ bool pending(const std::string& bookPath);
 // See above. Call before anything opens the new copy's render cache. renderCacheIsOld: the
 // download that replaced the copy has just ended, so the book's render cache still describes
 // the old copy; false when resuming, where only the old file can be trusted.
-void begin(const std::string& bookPath, bool renderCacheIsOld);
+// Stop on failure: the backup must survive for another attempt.
+bool begin(const std::string& bookPath, bool renderCacheIsOld);
 
 // See above. epub is the new copy, loaded. A single exists() for a book with nothing waiting.
-void finish(const Epub& epub);
+bool finish(const Epub& epub);
 
 }  // namespace BookUpdateMigration

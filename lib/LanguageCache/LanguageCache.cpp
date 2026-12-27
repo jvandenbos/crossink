@@ -272,7 +272,11 @@ Result parseDocument(Input input, const Schema& schema, Workspace* work, Metadat
     haveStrings = true;
     if (!found || !*value) continue;
     const char* english = schema.english(known.id);
-#if !defined(CROSSINK_LANGUAGE_BENCHMARK)
+#if defined(CROSSINK_LANGUAGE_BENCHMARK)
+    // Only the English timing fixture needs identical strings stored twice.
+    // Other starter packs rely on the same 64 KiB deduplication as production.
+    if (std::strcmp(metadata.code, "EN") != 0 && std::strcmp(english, value) == 0) continue;
+#else
     if (std::strcmp(english, value) == 0) continue;
 #endif
     if (known.formatted && !compatibleFormat(english, value)) continue;

@@ -36,6 +36,7 @@
 #include "ReaderProgressSaveDebouncer.h"
 #include "ReadingSessionJournal.h"
 #include "ReadingSessionStats.h"
+#include "ReadingTrail.h"
 #include "StableReadingPace.h"
 #include "activities/Activity.h"
 #include "activities/reader/TouchReaderPreviewModel.h"
@@ -366,6 +367,7 @@ class EpubReaderActivity final : public Activity {
   std::atomic<int> footnoteDepth{0};
   // Main-loop input only; the saved depth prevents a second pop after render recovery.
   int deferredFootnoteBackDepth = 0;
+  bool deferredDetourBack = false;
 
   // Viewport of the last render(), captured so loop()'s lazy partial-extension start
   // builds with identical layout parameters to the pages already rendered.
@@ -488,6 +490,17 @@ class EpubReaderActivity final : public Activity {
   // Caller holds RenderLock, including the render-task low-memory path.
   bool checkpointReadingStatsBeforeRestart();
   bool saveProgressBeforeRestart();
+  ReadingTrail::Detour detour;
+  std::unique_ptr<ReadingTrail::History> trail;
+  bool trailDirty = false;
+  uint32_t displayedFingerprint = 0;
+  ReadingTrail::Place currentPlace() const;
+  bool beginDetour();
+  void visitPlace(ReadingTrail::Place place);
+  bool returnFromDetour();
+  void findEarlierMentions(const std::string& query);
+  void openEarlierMentions();
+  void persistTrail();
   bool saveReadingProgress();
   bool saveLinkStack() const;
   void loadLinkStack();
@@ -550,7 +563,7 @@ class EpubReaderActivity final : public Activity {
   void openFileTransfer();
   void openAutoPageTurnIntervalPicker(bool ignoreInitialConfirmRelease = false, bool returnToReaderMenu = false);
   void startClipSelection(const DictionaryClippingRequest* dictionaryRequest = nullptr,
-                          bool ignoreInitialBackRelease = false);
+                          bool ignoreInitialBackRelease = false, bool sentence = false);
   void resetReadingPaceData();
   void captureGlobalReaderSettings();
   void restoreGlobalReaderSettings();
@@ -651,6 +664,7 @@ class EpubReaderActivity final : public Activity {
         skipRecentBookUpdateOnEntry(skipRecentBookUpdateOnEntry),
         openingFeedback(openingFeedback) {}
   void onEnter() override;
+  bool handleHomeGesture() override;
   void onExit() override;
   void prepareForSleep() override {
     if (!saveReadingProgress()) LOG_ERR("PEVT", "Reader progress save failed before sleep");

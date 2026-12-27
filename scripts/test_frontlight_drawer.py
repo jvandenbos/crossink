@@ -25,7 +25,9 @@ struct {
   bool lit=false;
   bool isOn() const {return lit;}
   void setOn(bool on) {lit=on;}
-  void setBrightness(int) {}
+  uint8_t level=60;
+  uint8_t brightness() const {return level;}
+  void setBrightness(int v) {if(v)level=v;else lit=false;}
   void setWarmth(int) {}
 } Frontlight;
 struct Activity {void onExit() {}};
@@ -39,6 +41,7 @@ struct FrontlightPanelActivity : Activity {
   bool commitLightEdit();
   void noteLightEdit();
   void toggleLight();
+  void applyBrightness(uint8_t);
   void adjustBrightness(int);
   void adjustWarmth(int);
   void onExit();
@@ -46,7 +49,7 @@ struct FrontlightPanelActivity : Activity {
 };
 """
 fixture += "\n".join(method(n) for n in (
-    "noteLightEdit", "commitLightEdit", "toggleLight", "adjustBrightness", "adjustWarmth", "onExit"
+    "noteLightEdit", "commitLightEdit", "toggleLight", "applyBrightness", "adjustBrightness", "adjustWarmth", "onExit"
 ))
 fixture += "\n" + method("loop").split("  if (optionPopup")[0].replace("::loop()", "::poll()") + "}\n"
 fixture += r"""
@@ -74,6 +77,10 @@ int main() {
   assert(!card.frontlightOn && activityManager.writes==4); // intentional off survives
   drawer.adjustBrightness(1);
   assert(card.frontlightOn && card.frontlightBrightness==58 && activityManager.writes==5);
+  drawer.adjustBrightness(-100);
+  assert(!card.frontlightOn && card.frontlightBrightness==58);
+  drawer.toggleLight();
+  assert(card.frontlightOn && drawer.brightness==58);
 }
 """
 with tempfile.TemporaryDirectory() as tmp:

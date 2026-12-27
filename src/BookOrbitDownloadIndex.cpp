@@ -551,6 +551,30 @@ void BookOrbitDownloadIndex::recordAll(const Download* downloads, const size_t n
   if (!rewrite(in, edit)) LOG_ERR("BODI", "%u downloads were not indexed", static_cast<unsigned>(count));
 }
 
+void BookOrbitDownloadIndex::recordRecognised(Download* matches, const size_t n) {
+  if (!matches || n == 0) return;
+  // The caller holds a batch of paths on the SD scan's small task stack.
+  auto ids = makeUniqueNoThrow<int64_t[]>(n);
+  if (!ids) {
+    LOG_ERR("BODI", "Out of memory indexing recognised books");
+    return;
+  }
+  size_t count = 0;
+  for (size_t i = 0; i < n; ++i) {
+    if (std::find(ids.get(), ids.get() + count, matches[i].bookId) != ids.get() + count) continue;
+    ids[count] = matches[i].bookId;
+    matches[count++] = matches[i];
+  }
+  lookupAll(
+      ids.get(), count,
+      [](size_t i, const std::string&, void* context) { static_cast<Download*>(context)[i].path = nullptr; }, matches);
+  size_t added = 0;
+  for (size_t i = 0; i < count; ++i) {
+    if (matches[i].path) matches[added++] = matches[i];
+  }
+  recordAll(matches, added);
+}
+
 void BookOrbitDownloadIndex::record(const int64_t bookId, const std::string& path) {
   const Download download{bookId, &path};
   recordAll(&download, 1);

@@ -125,7 +125,8 @@ class Section {
                    const char* cacheSuffix = "");
   explicit Section(Epub& epub, int spineIndex, GfxRenderer& renderer, const char* cacheSuffix = "");
   ~Section();
-  bool loadSectionFile(const ReaderRenderSpec& spec);
+  // Text-only history searches must neither evict caches nor change live publisher fonts.
+  bool loadSectionFile(const ReaderRenderSpec& spec, bool prepareForRendering = true);
   bool clearCache() const;
   bool createSectionFile(const ReaderRenderSpec& spec, const std::function<void()>& popupFn = nullptr,
                          bool* imagesWereSuppressed = nullptr, bool* layoutAbortedForLowMemory = nullptr,

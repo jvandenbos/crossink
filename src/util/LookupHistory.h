@@ -26,6 +26,7 @@ class LookupHistory {
   static void addWordIf(const std::string& cachePath, const std::string& word, Status status, bool enabled);
 
   // Load up to MAX_VISIBLE_ENTRIES in most-recent-first order.
+  static std::string latestWord(const std::string& cachePath);
   static std::vector<Entry> load(const std::string& cachePath);
 
   // Remove one of the visible entries by distance from newest (0 = newest).

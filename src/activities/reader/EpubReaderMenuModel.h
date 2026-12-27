@@ -36,6 +36,10 @@ enum class EpubReaderMenuAction : uint8_t {
   SET_BOOK_DICTIONARY,
   STATUS_BAR_SETTINGS,
   RESET_BOOK_READER_SETTINGS,
+  EARLIER_MENTIONS,
+  PIN_PLACE,
+  RETURN_PIN,
+  RETURN_READING,
 };
 
 enum class ReaderDrawerTab : uint8_t { Font = 0, Layout = 1, More = 2, Location = 3, Settings = 4, Count };
@@ -158,6 +162,10 @@ enum class ReaderDrawerCatalogItem : uint8_t {
   NearbyPositionSync,
   SendNearbyBook,
   BookWordHoldAction,
+  EarlierMentions,
+  PinPlace,
+  ReturnPin,
+  ReturnReading,
   BookOrbitSync,  // this fork's provider, alongside upstream's KOReader SyncProgress
 };
 
@@ -175,6 +183,8 @@ struct ReaderDrawerAvailability {
   // tests keep describing it; the reader drawer sets both from the build.
   bool hasKOReaderSync = true;
   bool hasBookOrbitSync = false;
+  bool hasReadingTrail = false;
+  bool hasDetour = false;
 };
 
 struct ReaderDrawerTabCatalog {
@@ -216,6 +226,7 @@ constexpr ReaderDrawerCatalog makeReaderDrawerCatalog(const ReaderDrawerAvailabi
   layout.add(ReaderDrawerCatalogItem::EmbeddedStyle);
 
   auto& more = catalog[static_cast<size_t>(ReaderDrawerTab::More)];
+  if (available.hasDetour) more.add(ReaderDrawerCatalogItem::ReturnReading);
   if (available.hasDictionary) {
     more.add(ReaderDrawerCatalogItem::Lookup);
     more.add(ReaderDrawerCatalogItem::LookupHistory);
@@ -227,6 +238,12 @@ constexpr ReaderDrawerCatalog makeReaderDrawerCatalog(const ReaderDrawerAvailabi
   if (available.buttonDevice && available.globalStatsEnabled && available.bookStatsEnabled)
     more.add(ReaderDrawerCatalogItem::ReadingStats);
   if (available.hasFootnotes) more.add(ReaderDrawerCatalogItem::Footnotes);
+
+  if (available.hasReadingTrail) {
+    more.add(ReaderDrawerCatalogItem::EarlierMentions);
+    more.add(ReaderDrawerCatalogItem::PinPlace);
+    more.add(ReaderDrawerCatalogItem::ReturnPin);
+  }
 
   auto& location = catalog[static_cast<size_t>(ReaderDrawerTab::Location)];
   location.add(ReaderDrawerCatalogItem::BookmarkToggle);

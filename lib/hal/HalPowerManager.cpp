@@ -78,7 +78,7 @@ void HalPowerManager::begin() {
   }
 #endif
   normalFreq = getCpuFrequencyMhz();
-  modeMutex = xSemaphoreCreateMutex();
+  if (!modeMutex) modeMutex = xSemaphoreCreateMutex();
   assert(modeMutex != nullptr);
 }
 

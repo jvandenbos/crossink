@@ -77,6 +77,7 @@ class FrontlightPanelActivity final : public Activity {
   int computePanelBottom();
   void prepareReaderDetailsLayout();
   void drawReaderDetails(freeink::ui::Screen<20>& screen);
+  void applyBrightness(uint8_t level);
   void adjustBrightness(int delta);
   void adjustWarmth(int delta);
   void toggleLight();

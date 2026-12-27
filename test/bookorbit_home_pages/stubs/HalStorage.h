@@ -14,6 +14,7 @@
 #include <vector>
 
 struct HostFileData {
+  bool failWrite = false;
   std::vector<uint8_t> bytes;
 };
 
@@ -30,7 +31,7 @@ class HalFile {
     return static_cast<int>(readable);
   }
   size_t write(const void* input, const size_t length) {
-    if (!data_) return 0;
+    if (!data_ || data_->failWrite) return 0;
     if (cursor_ + length > data_->bytes.size()) data_->bytes.resize(cursor_ + length);
     std::copy_n(static_cast<const uint8_t*>(input), length,
                 data_->bytes.begin() + static_cast<std::ptrdiff_t>(cursor_));
@@ -62,6 +63,7 @@ class HalStorage {
  public:
   void reset() {
     files_.clear();
+    failWrite_ = false;
     failRenameFrom_.clear();
   }
 
@@ -71,8 +73,9 @@ class HalStorage {
     if (failRenameFrom_.erase(from) > 0) return false;
     const auto source = files_.find(from);
     if (source == files_.end() || files_.contains(to)) return false;
-    files_[to] = source->second;
+    const auto data = source->second;
     files_.erase(source);
+    files_[to] = data;
     return true;
   }
 
@@ -84,6 +87,7 @@ class HalStorage {
   }
   bool openFileForWrite(const char*, const std::string& path, HalFile& file) {
     auto data = std::make_shared<HostFileData>();
+    data->failWrite = std::exchange(failWrite_, false);
     files_[path] = data;
     file = HalFile(std::move(data));
     return true;
@@ -91,17 +95,19 @@ class HalStorage {
 
   // Test helpers.
   void put(const std::string& path, std::vector<uint8_t> bytes) {
-    files_[path] = std::make_shared<HostFileData>(HostFileData{std::move(bytes)});
+    files_[path] = std::make_shared<HostFileData>(HostFileData{false, std::move(bytes)});
   }
   const std::vector<uint8_t>* bytes(const std::string& path) const {
     const auto found = files_.find(path);
     return found == files_.end() ? nullptr : &found->second->bytes;
   }
+  void failNextWrite() { failWrite_ = true; }
   void failNextRenameFrom(std::string path) { failRenameFrom_.insert(std::move(path)); }
 
  private:
   std::unordered_map<std::string, std::shared_ptr<HostFileData>> files_;
   std::unordered_set<std::string> failRenameFrom_;
+  bool failWrite_ = false;
 };
 
 inline HalStorage Storage;

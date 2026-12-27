@@ -15,9 +15,9 @@ class HalFrontlight {
 
   void initializeHardware() {}
   void begin(const uint8_t brightness, const uint8_t warmth, const bool on) {
-    lastBrightness = brightness > 100 ? 100 : brightness;
+    lastBrightness = brightness == 0 ? 1 : (brightness > 100 ? 100 : brightness);
     lastWarmth = warmth > 100 ? 100 : warmth;
-    lit = on;
+    lit = on && brightness != 0;
   }
   constexpr bool present() const {
 #ifdef SIMULATOR_DEVICE_X4_PRO
@@ -33,7 +33,10 @@ class HalFrontlight {
     return false;
 #endif
   }
-  void setBrightness(const uint8_t percent) { lastBrightness = percent > 100 ? 100 : percent; }
+  void setBrightness(const uint8_t percent) {
+    if (percent == 0) return setOn(false);
+    lastBrightness = percent > 100 ? 100 : percent;
+  }
   void setWarmth(const uint8_t percent) { lastWarmth = percent > 100 ? 100 : percent; }
   void setOn(const bool on) { lit = on; }
   uint8_t brightness() const { return lastBrightness; }

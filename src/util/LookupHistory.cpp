@@ -189,6 +189,27 @@ void LookupHistory::addWordIf(const std::string& cachePath, const std::string& w
   addWord(cachePath, word, status);
 }
 
+// Keyboard suggestion only. A torn or oversized tail never warrants a full file scan.
+std::string LookupHistory::latestWord(const std::string& cachePath) {
+  std::lock_guard<std::mutex> lock(historyMutex);
+  const auto path = filePath(cachePath);
+  if (!OwnedFileSwap::recover(path)) return {};
+  HalFile file;
+  if (!Storage.openFileForRead("LH", path.c_str(), file)) return {};
+  char tail[160];
+  const auto size = file.fileSize();
+  const size_t length = std::min<size_t>(size, sizeof(tail));
+  const bool ok = length && file.seek(size - length) && file.read(tail, length) == static_cast<int>(length);
+  if (!file.close() || !ok) return {};
+  size_t end = length;
+  while (end && tail[end - 1] != '\n') --end;
+  while (end && (tail[end - 1] == '\r' || tail[end - 1] == '\n')) --end;
+  size_t begin = end;
+  while (begin && tail[begin - 1] != '\n') --begin;
+  if ((!begin && size > length) || end - begin > 66 || end - begin < 3 || tail[end - 2] != '|') return {};
+  return std::string(tail + begin, end - begin - 2);
+}
+
 std::vector<LookupHistory::Entry> LookupHistory::load(const std::string& cachePath) {
   std::lock_guard<std::mutex> lock(historyMutex);
   const auto path = filePath(cachePath);

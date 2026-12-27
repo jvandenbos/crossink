@@ -7,7 +7,7 @@ import time
 
 from formats import read_progress_bin, write_progress_bin
 from server import device, load_seed, open_in_web_reader, peer_device, web_session
-from sim import LIBRARY, SIM_DEVICE_ID, run_simulator, sd_card, sleep_sync, sync
+from sim import BOOKORBIT_SYNC_FAILED, LIBRARY, SIM_DEVICE_ID, run_simulator, sd_card, sleep_sync, sync
 
 
 def scenario_sync_progress_pull() -> None:
@@ -220,3 +220,15 @@ def scenario_sleep_sync_cancel() -> None:
         cancelled_at = output.index("Sleep sync cancelled")
         assert "Wake route: PowerButton" in output[cancelled_at:], "the cancel did not boot as a power-button wake"
         assert "Sleep sync over" not in output, "a sleep sync ran to its end despite the press"
+
+def scenario_reader_sync_failed_flush() -> None:
+    """Back dismisses the SD error and Back again exits the failed sync without joining Wi-Fi."""
+    manifest, _ = load_seed()
+    with sd_card(manifest) as fs:
+        path = fs.open_book(manifest["progress"][0])
+        fs.set_asleep_in_book(path)
+        output = run_simulator(fs, "8000:POWER:120;11000:BACK;13000:BACK;15000:QUIT", choice="none",
+                               timeout_s=25, wake_into_reader=True, extra_env={"CROSSINK_FAIL_STORAGE_SYNC": "1"})
+        assert "SD save failed; automatic storage transition cancelled" in output
+        assert f"sync scenario finished (state={BOOKORBIT_SYNC_FAILED})" in output
+        assert "Launching WifiSelectionActivity" not in output

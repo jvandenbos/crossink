@@ -28,6 +28,7 @@ class PatchAnimatedGifTest(unittest.TestCase):
         library = self.root / name / "AnimatedGIF"
         source = library / "src"
         source.mkdir(parents=True)
+        (source / "AnimatedGIF.cpp").write_text((PATCH.FRAME_TIMER_OLD + "\n") * PATCH.FRAME_TIMER_SITES)
         (source / "AnimatedGIF.h").write_text(PATCH.OLD_SNIPPET)
         (source / "gif.inl").write_text(PATCH.PALETTE_OLD + PATCH.COPY_OLD)
         return library

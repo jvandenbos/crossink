@@ -42,6 +42,7 @@ HOME_PAGES_PAYLOAD = HOME_PAGES_LAYOUTS_AT + HOME_CUSTOM_LAYOUTS * HOME_LAYOUT_R
 HOME_TEMPLATE = {"home": 0, "library": 1, "stats": 2, "empty": 3}
 HOME_LAYOUT_HOME = 0
 HOME_LAYOUT_LIBRARY = 1
+HOME_LAYOUT_READING = 3
 HOME_LAYOUT_MOSAIC = 5
 HOME_FIRST_CUSTOM_LAYOUT = 0x80
 HOME_WIDGET = {"current_book": 1, "also_reading": 2, "streak": 3, "week": 4, "goal": 5, "shelf": 14,
@@ -241,11 +242,21 @@ def scenario_home_customize_page() -> None:
         assert (flags, layout, widgets) == (1, HOME_LAYOUT_LIBRARY, expected), (flags, layout, widgets)
 
         # The popup now offers Reset this page, after Edit.
-        reset = [*TO_CUSTOMIZE, "7600:DOWN:120", "8400:CONFIRM:120", "11000:QUIT"]
+        choose_reset = [*TO_CUSTOMIZE, "7600:DOWN:120", "8400:CONFIRM:120"]
+        cancel = [*choose_reset, "9600:CONFIRM:120", "11500:QUIT"]
+        run_simulator(fs, input_script=";".join(cancel), choice="none", timeout_s=20)
+        assert read_home_pages(fs)[0] == (1, HOME_LAYOUT_LIBRARY, expected), "Cancel reset the page"
+        reset = [*choose_reset, "9600:UP:120", "10500:CONFIRM:120", "12500:QUIT"]
         output = run_simulator(fs, input_script=";".join(reset), choice="none", timeout_s=20)
         assert "Ignoring unreadable Home pages" not in output
         flags, _, _ = read_home_pages(fs)[0]
         assert flags == 0, f"the page stayed customised (flags {flags})"
+
+        # Quiet Home is the last Customize choice only on an uncustomized first page.
+        quiet = [*TO_CUSTOMIZE, "7600:UP:120", "8400:CONFIRM:120", "11000:QUIT"]
+        run_simulator(fs, input_script=";".join(quiet), choice="none", timeout_s=20)
+        assert read_home_pages(fs)[0] == (1, HOME_LAYOUT_READING, [HOME_WIDGET["current_book"],
+                                                                   HOME_WIDGET["also_reading"]])
 
 
 def timed(*steps: str | tuple[str, int], start: int = 3000, gap: int = 900) -> list[str]:
@@ -317,7 +328,7 @@ def scenario_home_pages_and_layouts() -> None:
         delete = timed("RIGHT", ("BACK", 600), "UP", "UP", ("CONFIRM", 500), ("DOWN", 600), "DOWN", "DOWN", "DOWN",
                        "DOWN", "CONFIRM", ("UP", 400), "CONFIRM",
                        ("BACK", 1500), ("CONFIRM", 500), ("DOWN", 600), "DOWN", "DOWN", "DOWN", "CONFIRM",
-                       ("CONFIRM", 400), ("DOWN", 400), "DOWN", "CONFIRM")
+                       ("CONFIRM", 400), ("DOWN", 400), "DOWN", "CONFIRM", ("UP", 400), "CONFIRM")
         output = run_simulator(fs, input_script=";".join(delete), choice="none", timeout_s=50)
         assert "Deleting Home page 2" in output, "the page was not deleted"
         assert "Deleting custom layout 1" in output, "the layout no page uses was not deleted"

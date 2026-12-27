@@ -65,6 +65,10 @@ class HalStorage {
     failRenameFrom_.clear();
   }
 
+  bool mkdir(const char* path) {
+    put(path, {});
+    return true;
+  }
   bool exists(const char* path) const { return files_.contains(path); }
   bool remove(const char* path) { return files_.erase(path) > 0; }
   bool rename(const char* from, const char* to) {

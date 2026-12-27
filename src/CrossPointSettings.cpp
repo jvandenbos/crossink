@@ -885,6 +885,13 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
     needsResave = true;
   }
 
+  // Older drawers saved "On at 0%". Preserve darkness and make the next toggle usable.
+  if (frontlightBrightness == 0) {
+    frontlightOn = 0;
+    frontlightBrightness = 1;
+    needsResave = true;
+  }
+
   const auto normalizeFrontlightScheduleTime = [&needsResave](uint16_t& timeOfDay) {
     if (FrontlightSchedule::isTimeOfDayValid(timeOfDay) || timeOfDay == FrontlightSchedule::kUnsetTimeOfDay) return;
     timeOfDay = FrontlightSchedule::kUnsetTimeOfDay;

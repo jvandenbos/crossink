@@ -33,6 +33,7 @@ class ClipSelectionActivity final : public Activity {
                         const DictionaryClippingRequest* dictionaryRequest = nullptr,
                         bool ignoreInitialBackRelease = false);
 
+  void selectSentence() { sentence = true; }
   void onEnter() override;
   void onExit() override;
   void loop() override;
@@ -71,6 +72,7 @@ class ClipSelectionActivity final : public Activity {
   int touchDragPageEndIdx = -1;
   uint32_t touchDragPageEndHeldSince = 0;
   bool hasDictionaryRequest = false;
+  bool sentence = false;
   bool textBuildMemoryError = false;
   bool ignoreInitialConfirmRelease = false;
   bool ignoreInitialPowerRelease = false;

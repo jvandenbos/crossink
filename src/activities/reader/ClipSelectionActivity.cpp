@@ -12,6 +12,7 @@
 
 #include "ClipSelectionPaging.h"
 #include "MappedInputManager.h"
+#include "SentenceRange.h"
 #include "ReaderRuling.h"
 #include "ReaderUtils.h"
 #include "activities/ActivityResult.h"
@@ -505,8 +506,8 @@ bool ClipSelectionActivity::finishDictionarySelection() {
     return false;
   }
 
-  const int from = std::min(firstOrder, lastOrder);
-  const int to = std::max(firstOrder, lastOrder);
+  int from = std::min(firstOrder, lastOrder);
+  int to = std::max(firstOrder, lastOrder);
   if (!firstRequestedWord || !lastRequestedWord ||
       dictionaryRequest.firstWordByteOffset > firstRequestedWord->textLength ||
       dictionaryRequest.lastWordByteEndOffset > lastRequestedWord->textLength ||
@@ -515,6 +516,12 @@ bool ClipSelectionActivity::finishDictionarySelection() {
        dictionaryRequest.firstWordByteOffset > dictionaryRequest.lastWordByteEndOffset)) {
     LOG_ERR("CLIP", "Dictionary clipping fragment range is invalid");
     return false;
+  }
+  if (sentence && from == to) {
+    const auto wordAt = [this](int i) -> const WordRef& { return wordStore.words[readingOrder[i]]; };
+    SentenceRange::expand(from, to, static_cast<int>(readingOrderSize), wordAt, [this](const WordRef& word) {
+      return std::string_view(wordStore.text(word), word.textLength);
+    });
   }
   const ClipTextBuilder::SelectionBounds selectionBounds{
       dictionaryRequest.firstPageOffset,     dictionaryRequest.firstPageWordOrdinal,
@@ -525,7 +532,7 @@ bool ClipSelectionActivity::finishDictionarySelection() {
     return false;
   }
   auto result = ClipTextBuilder::build(wordStore, readingOrder.data(), from, to, startPageInSection, section.pageCount,
-                                       &selectionBounds);
+                                       sentence ? nullptr : &selectionBounds);
   if (const auto paragraphIndex = section.getParagraphIndexForPage(result.sectionPage)) {
     result.paragraphIndex = *paragraphIndex;
   }

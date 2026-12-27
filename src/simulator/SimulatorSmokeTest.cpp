@@ -3797,6 +3797,19 @@ class SimulatorSmokeTest {
         const auto swipe = ReaderUtils::detectTouchPageTurn(renderer, mappedInputManager);
         if (swipe.next != (!locked && !paused)) fail("Page swipe pause regression");
         mappedInputManager.simulatorClearInputFrame();
+        mappedInputManager.setMenuMode(false);
+        mappedInputManager.simulatorInjectTouchDown(1, h / 2);
+        mappedInputManager.simulatorInjectTouchRelease(w - 2, h / 2);
+        const auto right = ReaderUtils::detectTouchPageTurn(renderer, mappedInputManager);
+        const auto rtl = ReaderUtils::detectTouchPageTurn(renderer, mappedInputManager, true);
+        if (right.prev != (!locked && !paused) || rtl.next != (!locked && !paused) ||
+            mappedInputManager.wasReleased(MappedInputManager::Button::Back))
+          fail("Reader edge swipe leaked into Back");
+        mappedInputManager.setMenuMode(true);
+        if (mappedInputManager.wasReleased(MappedInputManager::Button::Back) != !locked)
+          fail("Reader menu lost its Back gesture");
+        mappedInputManager.setMenuMode(false);
+        mappedInputManager.simulatorClearInputFrame();
       }
     }
     if (!dispatchShortcutAction(C::TOGGLE_PAGE_TURN_GESTURES) || SETTINGS.disablePageTurnGestures ||

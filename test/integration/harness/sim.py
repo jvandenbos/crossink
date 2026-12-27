@@ -45,7 +45,6 @@ SYNC_BEHAVIOR_SMART = 1
 UI_THEME_BOOKORBIT = 8
 BOOKORBIT_SYNC_FAILED = 7  # BookOrbitSyncActivity::SYNC_FAILED
 SYNC_MARKER_MAGIC = 0x424F5359  # "BOSY", BookOrbitSmartSync::MARKER_MAGIC
-SYNC_MARKER_FILE = "bookorbit_sync.bin"
 ANNOTATION_STORE = "bookorbit_annotations.bin"
 BOOKMARK_STORE = "bookorbit_bookmarks.bin"
 
@@ -112,6 +111,18 @@ class SimFs:
         self.update_bookorbit(syncOnSleep=True)
         self.write_settings(shortPwrBtn=SHORT_PWRBTN_SLEEP)
 
+    def sync_marker_path(self, book_hash: str) -> Path:
+        config = json.loads((self.crosspoint / "bookorbit.json").read_text())
+        base = config["serverUrl"].rstrip("/")
+        if "://" not in base:
+            base = "https://" + base
+        base = base.removesuffix("/api/v1/koreader").removesuffix("/api/v1") + "/api/v1/koreader"
+        scope = 14695981039346656037
+        for field in (base, config["username"], f"/.crosspoint/book_{book_hash}"):
+            for byte in field.encode() + b"\0":
+                scope = ((scope ^ byte) * 1099511628211) & 0xffffffffffffffff
+        return self.state_dir(book_hash) / f"bookorbit_sync_v2_{scope:016x}.bin"
+
     def write_sync_marker(self, book_hash: str, timestamp: int,
                           position: tuple[int, int, int] | None = None) -> None:
         """Smart sync's memory of this device's last sync of the book: the server
@@ -122,10 +133,10 @@ class SimFs:
         data = struct.pack("<Iq", SYNC_MARKER_MAGIC, timestamp)
         if position is not None:
             data += struct.pack("<HHH", *position)
-        (state_dir / SYNC_MARKER_FILE).write_bytes(data)
+        self.sync_marker_path(book_hash).write_bytes(data)
 
     def read_sync_marker(self, book_hash: str) -> dict | None:
-        path = self.state_dir(book_hash) / SYNC_MARKER_FILE
+        path = self.sync_marker_path(book_hash)
         raw = path.read_bytes() if path.exists() else b""
         if len(raw) < 12 or struct.unpack_from("<I", raw)[0] != SYNC_MARKER_MAGIC:
             return None

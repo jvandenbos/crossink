@@ -1090,6 +1090,7 @@ void HomeActivity::openMinimalMenu() {
 
 void HomeActivity::loopBookOrbitHome() {
   if (waitingForInitialFrontRelease()) return;
+  if (bookOrbitUi->saveFailed()) return openBookOrbitSaveFailure();
   // The portal saved pages: a shelf new to the snapshot is fetched now, as after Customize.
   if (BookOrbitHomePagesApi::takeSavedFromPortal() && syncNewBookOrbitShelves()) return;
   if (pendingEditorPopup != EditorPopup::None) {
@@ -1113,7 +1114,9 @@ void HomeActivity::loopBookOrbitHome() {
 
   int tapped = -1;
   if (mappedInput.wasItemTapped(tapped)) {
-    if (tapped == BookOrbitHomeUi::TAP_PREVIOUS_PAGE) {
+    if (tapped == BookOrbitHomeUi::TAP_MENU) {
+      openMenu();
+    } else if (tapped == BookOrbitHomeUi::TAP_PREVIOUS_PAGE) {
       movePage(-1);
     } else if (tapped == BookOrbitHomeUi::TAP_NEXT_PAGE) {
       movePage(1);
@@ -1168,7 +1171,7 @@ void HomeActivity::loopBookOrbitHome() {
 
 namespace {
 // The Customize popup's choices, those that apply to the page on screen.
-enum class CustomizeChoice : uint8_t { Edit, Rename, Reset, MoveLeft, MoveRight, Add, Delete, Layouts, Restore };
+enum class CustomizeChoice : uint8_t { Edit, Quiet, Rename, Reset, MoveLeft, MoveRight, Add, Delete, Layouts, Restore };
 constexpr int kCustomizeChoiceCount = static_cast<int>(CustomizeChoice::Restore) + 1;
 
 // A row of the widget list: a widget, or a shelf of that kind.
@@ -1223,7 +1226,7 @@ constexpr TileSize kTileSizes[] = {{1, 1}, {2, 1}, {4, 1}, {2, 2}, {4, 2}};
 constexpr int kTileSizeCount = static_cast<int>(sizeof(kTileSizes) / sizeof(kTileSizes[0]));
 }  // namespace
 
-// Opens over the menu, which closes once a choice is made. Every choice but Edit, Reset
+// Opens over the menu, which closes once a choice is made. Every choice but Edit, Quiet
 // and the moves opens a list or the keyboard once the popup has closed; a move opens the
 // popup again on it, so that Confirm moves the page on.
 void HomeActivity::openBookOrbitCustomize(const int selectedMove) {
@@ -1252,6 +1255,7 @@ void HomeActivity::openBookOrbitCustomize(const int selectedMove) {
   if (!home) offer(CustomizeChoice::Delete, StrId::STR_HOME_DELETE_PAGE);
   offer(CustomizeChoice::Layouts, StrId::STR_HOME_LAYOUTS);
   if (!bookOrbitUi->pagesAreDefault()) offer(CustomizeChoice::Restore, StrId::STR_HOME_RESTORE_PAGES);
+  if (home && !bookOrbitUi->pageCustomised()) offer(CustomizeChoice::Quiet, StrId::STR_HOME_QUIET);
   quickActionsPopup.show(tr(STR_HOME_CUSTOMIZE), labels.data(), count, selected, [this, choices](const int index) {
     minimalMenuOpen = false;
     minimalHomeNavIndex = -1;
@@ -1280,16 +1284,15 @@ void HomeActivity::openBookOrbitCustomize(const int selectedMove) {
       case CustomizeChoice::Restore:
         pendingEditorPopup = EditorPopup::RestorePages;
         break;
-      case CustomizeChoice::Reset: {
-        {
-          RenderLock lock;
-          bookOrbitUi->resetPage();
-          reloadBookOrbitPages();
-        }
-        // A page reset to the settings' shelves can list one not fetched.
-        if (syncNewBookOrbitShelves()) return;
+      case CustomizeChoice::Quiet: {
+        RenderLock lock;
+        bookOrbitUi->useQuietHome();
+        reloadBookOrbitPages();
         break;
       }
+      case CustomizeChoice::Reset:
+        pendingEditorPopup = EditorPopup::ResetPage;
+        break;
       case CustomizeChoice::Rename:
         pendingEditorPopup = EditorPopup::RenamePage;
         break;
@@ -1424,7 +1427,11 @@ void HomeActivity::openBookOrbitShelfList(const int slot, const BookOrbitHomeShe
     std::vector<BookOrbitHomeShelfSource>().swap(shelfOptions);
     {
       RenderLock lock;
-      bookOrbitUi->finishEditing();
+      if (bookOrbitUi->finishEditing()) reloadBookOrbitPages();
+      if (bookOrbitUi->saveFailed()) {
+        refreshListsAfterSave = true;
+        return;
+      }
     }
     LOG_INF("HOME", "Refreshing the shelf lists from Customize");
     silentRestartToNetwork(NetworkBootTarget::BOOKORBIT_HOME_SHELVES);
@@ -1462,7 +1469,9 @@ void HomeActivity::showPendingEditorPopup() {
     case EditorPopup::RenamePage:
       return openBookOrbitPageName(true);
     case EditorPopup::DeletePage:
-      return openBookOrbitPageDeletion();
+    case EditorPopup::ResetPage:
+    case EditorPopup::DeleteLayout:
+      return confirmBookOrbitChange(popup);
     case EditorPopup::RestorePages:
       return openBookOrbitRestorePages();
     case EditorPopup::Layouts:
@@ -1502,7 +1511,7 @@ void HomeActivity::finishBookOrbitEdit() {
 // A page now lists a shelf the snapshot lacks: the Home's sync fetches it at once, rather
 // than its title waiting alone until the next sleep. True when that restart is under way.
 bool HomeActivity::syncNewBookOrbitShelves() {
-  if (!BOOKORBIT_STORE.hasCredentials() || bookOrbitUi->shelvesSynced()) return false;
+  if (bookOrbitUi->saveFailed() || !BOOKORBIT_STORE.hasCredentials() || bookOrbitUi->shelvesSynced()) return false;
   LOG_INF("HOME", "Home shelves changed: syncing the Home");
   return silentRestartToNetwork(NetworkBootTarget::BOOKORBIT_HOME_REFRESH);
 }
@@ -1564,18 +1573,63 @@ void HomeActivity::openBookOrbitPageName(const bool renaming) {
                          });
 }
 
-// Asked first, Cancel selected: the page's widgets go with it.
-void HomeActivity::openBookOrbitPageDeletion() {
+// Only an explicit Discard drops the draft. Dismissing this popup returns to the choice.
+void HomeActivity::openBookOrbitSaveFailure() {
+  const std::array<const char*, 2> labels{tr(STR_RETRY), tr(STR_HOME_DISCARD)};
+  quickActionsPopup.show(tr(STR_HOME_SAVE_FAILED), labels.data(), static_cast<int>(labels.size()), 0,
+                         [this](const int index) {
+                           {
+                             RenderLock lock;
+                             if (index == 0) {
+                               bookOrbitUi->retrySave();
+                               if (bookOrbitUi->saveFailed()) return;
+                             } else {
+                               bookOrbitUi->discardChanges();
+                               reloadBookOrbitPages();
+                               pendingEditorPopup = EditorPopup::None;
+                               refreshListsAfterSave = false;
+                               return;
+                             }
+                           }
+                           if (refreshListsAfterSave) {
+                             refreshListsAfterSave = false;
+                             silentRestartToNetwork(NetworkBootTarget::BOOKORBIT_HOME_SHELVES);
+                           } else if (!bookOrbitUi->editing()) {
+                             syncNewBookOrbitShelves();
+                           }
+                         });
+  requestUpdate();
+}
+
+// Name the page or layout and default to Cancel for every destructive edit.
+void HomeActivity::confirmBookOrbitChange(const EditorPopup action) {
   char name[BookOrbitHomePages::kNameSize];
-  bookOrbitUi->pageName(bookOrbitUi->pageOnScreen(), name, sizeof(name));
-  const std::array<const char*, 2> labels{tr(STR_HOME_DELETE_PAGE), tr(STR_CANCEL)};
-  quickActionsPopup.show(name, labels.data(), static_cast<int>(labels.size()), 1, [this](const int index) {
-    if (index == 0) {
+  if (action == EditorPopup::DeleteLayout) {
+    bookOrbitUi->customLayoutName(pendingEditorLayout, name, sizeof(name));
+  } else {
+    bookOrbitUi->pageName(bookOrbitUi->pageOnScreen(), name, sizeof(name));
+  }
+  const char* verb = action == EditorPopup::DeleteLayout ? tr(STR_HOME_DELETE_LAYOUT)
+                     : action == EditorPopup::ResetPage ? tr(STR_HOME_RESET_PAGE)
+                                                       : tr(STR_HOME_DELETE_PAGE);
+  const std::array<const char*, 2> labels{verb, tr(STR_CANCEL)};
+  quickActionsPopup.show(name, labels.data(), static_cast<int>(labels.size()), 1, [this, action](const int index) {
+    if (index != 0) return;
+    {
       RenderLock lock;
-      bookOrbitUi->deletePage();
+      if (action == EditorPopup::DeleteLayout) {
+        bookOrbitUi->deleteLayout(pendingEditorLayout);
+        return;
+      }
+      if (action == EditorPopup::ResetPage) {
+        bookOrbitUi->resetPage();
+      } else {
+        bookOrbitUi->deletePage();
+      }
       reloadBookOrbitPages();
     }
-    requestUpdate();
+    // Resetting to the settings' shelves can list one not yet fetched.
+    if (action == EditorPopup::ResetPage) syncNewBookOrbitShelves();
   });
   requestUpdate();
 }
@@ -1646,8 +1700,8 @@ void HomeActivity::openBookOrbitLayoutActions(const int index) {
       LOG_INF("HOME", "Keeping custom layout %d: a page uses it", index + 1);
       pendingEditorPopup = EditorPopup::LayoutInUse;
     } else {
-      RenderLock lock;
-      bookOrbitUi->deleteLayout(index);
+      pendingEditorLayout = index;
+      pendingEditorPopup = EditorPopup::DeleteLayout;
     }
     requestUpdate();
   });

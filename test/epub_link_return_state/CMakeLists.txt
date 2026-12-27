@@ -1,5 +1,7 @@
 add_executable(EpubLinkReturnStateTest
   EpubLinkReturnStateTest.cpp
+  ReadingTrailTest.cpp
+  ${REPO_ROOT}/src/activities/reader/ReadingTrail.cpp
   ${REPO_ROOT}/src/activities/reader/EpubLinkReturnState.cpp
 )
 target_include_directories(EpubLinkReturnStateTest PRIVATE

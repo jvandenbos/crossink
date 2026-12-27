@@ -1,0 +1,4 @@
+# Private local inputs and exports
+*.epub
+*.json
+*.bin

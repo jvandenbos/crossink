@@ -1,7 +1,7 @@
 # X4 Pro plan
 
-1. Preserve light preferences through restarts and temporary blanking. The first build covers drawer changes. Keep the SDK pinned and verify on hardware.
-2. Make interruptions safe. Prove book recovery, non-destructive scans, account changes and layout saves with fault injection before recommending unattended sync.
-3. Make it easy to explore a book without losing the reading position. Start with an offline return action shared by contents, search and links. Test the interaction with nested notes before extending it.
+1. Measure frontlight, navigation and storage recovery across physical restart and sleep cycles on the X4 Pro. Keep the factory slot available.
+2. Measure peak memory and search latency with long, illustrated books. Use those results to decide whether to make Earlier mentions incremental.
+3. Extend account isolation to all pending sync data before recommending unattended sync. Keep desktop integration optional and offline.
 
-Keep changes small enough to review against the BookOrbit parent. Track core reader updates separately from integration changes. Test each rebase on the X4 Pro before distributing an image.
+Test each rebase against the BookOrbit parent and the pinned SDK before distributing images.

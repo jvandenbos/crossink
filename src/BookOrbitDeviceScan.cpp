@@ -3,7 +3,6 @@
 #include <Arduino.h>
 #include <BookOrbitCredentialStore.h>
 #include <BookOrbitSyncClient.h>
-#include <Epub.h>
 #include <FsHelpers.h>
 #include <HalStorage.h>
 #include <KOReaderDocumentId.h>
@@ -14,16 +13,12 @@
 #include <strings.h>
 #include <uzlib.h>
 
+#include <algorithm>
 #include <cstring>
 #include <string>
 
 #include "BookOrbitDownloadIndex.h"
 #include "CrossPointSettings.h"
-#include "CrossPointState.h"
-#include "RecentBooksStore.h"
-#include "network/BookOrbitCatalogClient.h"
-#include "util/BookMoveUtils.h"
-#include "util/BookOrbitDevicePath.h"
 
 namespace {
 
@@ -35,7 +30,6 @@ constexpr char STATE_PATH[] = "/.crosspoint/bookorbit_recognition.bin";
 constexpr char STATE_TMP_PATH[] = "/.crosspoint/bookorbit_recognition.tmp";
 constexpr char WORK_MAGIC[4] = {'B', 'O', 'S', '2'};
 constexpr char STATE_MAGIC[4] = {'B', 'O', 'R', '1'};
-constexpr char READ_FOLDER[] = "/Read";
 constexpr uint16_t PATH_MAX_LEN = 256;
 constexpr size_t HASH_LEN = 32;
 // Books per match check: the batch and its request stay within a few KB beside the TLS
@@ -335,10 +329,6 @@ struct Item {
   std::string title;  // empty for a remembered file, asked about with its bare hash
   std::string author;
   int64_t bookId;
-  int64_t fileId;
-  // Where the download index holds the book, asked for the whole batch before filing it.
-  bool indexed;
-  std::string indexedPath;
 };
 
 struct Run {
@@ -348,18 +338,12 @@ struct Run {
   size_t progressTotal = 0;
   Item items[BATCH];
   size_t count = 0;
-  // The batch's books the download index gains, recorded together once it is filed.
-  int64_t filedIds[BATCH] = {};
-  std::string filedPaths[BATCH];
-  size_t filedCount = 0;
   FsFile state;  // STATE_TMP_PATH
   uint32_t remembered = 0;
   char version[BookOrbitSyncClient::LIBRARY_VERSION_SIZE] = {};
   bool failed = false;  // cancelled, the server could not be asked, or a file could not be written
   size_t asked = 0;
   size_t matched = 0;
-  size_t moved = 0;
-  size_t duplicates = 0;
 
   bool stopped() {
     if (!failed && cancelled != nullptr && cancelled()) {
@@ -379,144 +363,11 @@ void remember(Run& run, const Item& item) {
   run.remembered++;
 }
 
-bool inReadFolder(const std::string& path) {
-  const size_t len = sizeof(READ_FOLDER) - 1;
-  return path.compare(0, len, READ_FOLDER) == 0 && (path.size() == len || path[len] == '/');
-}
-
-// Moves the book along with everything kept under its path (cache, bookmarks, Recent Books
-// entry, open-book state), as the file browser's moves do.
-bool moveBook(const std::string& from, const std::string& to) {
-  const size_t slash = to.find_last_of('/');
-  const std::string folder = slash > 0 ? to.substr(0, slash) : std::string();
-  if (!folder.empty() && !Storage.exists(folder.c_str()) && !Storage.mkdir(folder.c_str())) {
-    LOG_ERR("BookOrbit", "Failed to create the folder of %s", to.c_str());
-    return false;
-  }
-  const auto result = BookMoveUtils::renameFilePreservingBookState(from, to);
-  if (result != BookMoveUtils::RenameMigrationResult::Success &&
-      result != BookMoveUtils::RenameMigrationResult::KeepRenamed) {
-    LOG_ERR("BookOrbit", "Failed to move %s -> %s (%d)", from.c_str(), to.c_str(), static_cast<int>(result));
-    return false;
-  }
-  LOG_INF("BookOrbit", "Moved %s -> %s", from.c_str(), to.c_str());
-  return true;
-}
-
-// Deletes a misplaced copy of a book already at its catalog location. Only what is keyed by
-// this path goes with it (the file, its layout cache, its Recent Books entry): bookmarks,
-// highlights and the reading position are kept by content, so they are the other copy's too
-// and must stay. The reader takes the position from there when it opens the other copy.
-bool removeCopy(const std::string& path, const std::string& kept) {
-  if (!Storage.remove(path.c_str())) {
-    LOG_ERR("BookOrbit", "Failed to remove duplicate %s", path.c_str());
-    return false;
-  }
-  const std::string cachePath = Epub::cachePathForFilePath(path, "/.crosspoint");
-  if (Storage.exists(cachePath.c_str())) Storage.removeDir(cachePath.c_str());
-  RECENT_BOOKS.removeByPath(path);
-  if (APP_STATE.openEpubPath == path) {
-    APP_STATE.openEpubPath = kept;
-    APP_STATE.saveToFile();
-  }
-  LOG_INF("BookOrbit", "Removed duplicate %s (kept %s)", path.c_str(), kept.c_str());
-  return true;
-}
-
-// Puts a recognised book where the catalog would have downloaded it, and returns where it
-// now is. A copy the download index already holds, or one already at that place, is the one
-// kept.
-std::string place(Run& run, const Item& item, const BookOrbitBookDetail& detail, const BookOrbitCatalogFile& file) {
-  if (item.indexed) {
-    const std::string& kept = item.indexedPath;
-    if (kept == item.path || !removeCopy(item.path, kept)) return item.path;
-    run.duplicates++;
-    return kept;
-  }
-  const std::string target = BOOKORBIT_STORE.getDownloadFolder() +
-                             BookOrbitDevicePath::catalogFilename(file.devicePath, detail.title, detail.author);
-  // Paths differing only by case name the same file on FAT: already in place.
-  if (target.size() > PATH_MAX_LEN || strcasecmp(target.c_str(), item.path.c_str()) == 0) return item.path;
-  if (Storage.exists(target.c_str())) {
-    // Another book under that name: both stay.
-    if (KOReaderDocumentId::calculate(target) != item.hash || !removeCopy(item.path, target)) return item.path;
-    run.duplicates++;
-    return target;
-  }
-  if (!moveBook(item.path, target)) return item.path;
-  run.moved++;
-  return target;
-}
-
-// Files a recognised book and adds it to the download index where it ends up. The naming
-// template is only resolved in the book's catalog detail: a book the catalog hides, or a
-// failed request, leaves it indexed where it is, as does /Read.
-void file(Run& run, Item& item) {
-  std::string where = item.path;
-  BookOrbitBookDetail detail;
-  if (!inReadFolder(item.path) && BookOrbitCatalogClient::fetchBookDetail(item.bookId, detail)) {
-    for (const BookOrbitCatalogFile& candidate : detail.files) {
-      if (item.fileId != 0 ? candidate.id != item.fileId : candidate.format != "epub") continue;
-      where = place(run, item, detail, candidate);
-      break;
-    }
-  }
-  // A copy the index already holds stays the book's entry (the batch's lookup dropped an
-  // entry whose file is gone). Another copy of the same book later in the batch now finds
-  // this one, as it would in the index.
-  if (item.indexed || run.filedCount >= BATCH) return;
-  run.filedIds[run.filedCount] = item.bookId;
-  run.filedPaths[run.filedCount++] = where;
-  for (size_t i = 0; i < run.count; i++) {
-    Item& other = run.items[i];
-    if (other.bookId != item.bookId || other.indexed) continue;
-    other.indexed = true;
-    other.indexedPath = where;
-  }
-}
-
-// Where the download index holds the batch's recognised books, in one pass over it.
-void lookUpIndexed(Run& run) {
-  int64_t ids[BATCH];
-  uint8_t at[BATCH];
-  size_t count = 0;
-  for (size_t i = 0; i < run.count; i++) {
-    Item& item = run.items[i];
-    item.indexed = false;
-    std::string().swap(item.indexedPath);
-    if (item.bookId == 0) continue;
-    ids[count] = item.bookId;
-    at[count++] = static_cast<uint8_t>(i);
-  }
-  struct Answer {
-    Run* run;
-    const uint8_t* at;
-  } answer{&run, at};
-  BookOrbitDownloadIndex::lookupAll(
-      ids, count,
-      [](const size_t i, const std::string& path, void* context) {
-        const auto& to = *static_cast<Answer*>(context);
-        Item& item = to.run->items[to.at[i]];
-        item.indexed = true;
-        item.indexedPath = path;
-      },
-      &answer);
-}
-
-// Records where the batch's books were filed, in one rewrite of the download index.
-void recordFiled(Run& run) {
-  BookOrbitDownloadIndex::Download downloads[BATCH];
-  for (size_t i = 0; i < run.filedCount; i++) downloads[i] = {run.filedIds[i], &run.filedPaths[i]};
-  BookOrbitDownloadIndex::recordAll(downloads, run.filedCount);
-  run.filedCount = 0;
-}
-
-void onMatch(const char* hash, const int64_t bookId, const int64_t bookFileId, void* context) {
+void onMatch(const char* hash, const int64_t bookId, const int64_t /*bookFileId*/, void* context) {
   auto& run = *static_cast<Run*>(context);
   for (size_t i = 0; i < run.count; i++) {
     if (strcasecmp(run.items[i].hash, hash) != 0) continue;
     run.items[i].bookId = bookId;
-    run.items[i].fileId = bookFileId;
   }
 }
 
@@ -534,7 +385,7 @@ bool ask(Run& run) {
   return false;
 }
 
-// Asks the server about the batch, remembers what it does not recognise and files the rest.
+// Asks the server about the batch, remembers what it does not recognise and indexes the rest in place.
 // False when the server could not be asked or a file could not be written.
 bool checkBatch(Run& run) {
   if (!ask(run)) {
@@ -542,18 +393,19 @@ bool checkBatch(Run& run) {
     return false;
   }
   run.asked += run.count;
-  lookUpIndexed(run);
+  BookOrbitDownloadIndex::Download matches[BATCH];
+  size_t count = 0;
   for (size_t i = 0; i < run.count; i++) {
     Item& item = run.items[i];
     if (item.bookId == 0) {
       remember(run, item);
     } else {
       run.matched++;
-      file(run, item);
+      matches[count++] = {item.bookId, &item.path};
     }
-    report(run.progress, BookOrbitDeviceScan::Step::Filing, ++run.progressDone, run.progressTotal);
+    report(run.progress, BookOrbitDeviceScan::Step::Matching, ++run.progressDone, run.progressTotal);
   }
-  recordFiled(run);
+  BookOrbitDownloadIndex::recordRecognised(matches, count);
   return !run.failed;
 }
 
@@ -573,7 +425,6 @@ bool readBatch(Run& run, FsFile& file, uint32_t& left, const bool fresh, const b
     memcpy(item.hash, item.record.hash, HASH_LEN);
     item.hash[HASH_LEN] = '\0';
     item.bookId = 0;
-    item.fileId = 0;
     run.count++;
   }
   return true;
@@ -656,7 +507,7 @@ BookOrbitDeviceScan::Summary BookOrbitDeviceScan::run(bool (*cancelled)(), const
   // remembered files are worth asking about again.
   if (haveWork) {
     run->progressTotal = workHeader.count;
-    report(progress, Step::Filing, 0, run->progressTotal);
+    report(progress, Step::Matching, 0, run->progressTotal);
   }
   const bool workDone = haveWork && checkFile(*run, work, workHeader.count, true, true);
   if (haveWork) work.close();
@@ -669,14 +520,12 @@ BookOrbitDeviceScan::Summary BookOrbitDeviceScan::run(bool (*cancelled)(), const
       if (reask) {
         run->progressDone = 0;
         run->progressTotal = state.count;
-        report(progress, Step::Filing, 0, run->progressTotal);
+        report(progress, Step::Matching, 0, run->progressTotal);
       }
       rememberedDone = checkFile(*run, remembered, state.count, false, reask);
       remembered.close();
     }
   }
-
-  if (run->moved > 0 || run->duplicates > 0) library::invalidateLibraryIndex();
 
   if (workDone) next.watermark = workHeader.watermark;
   // A cut-short re-ask keeps the old token, so the next pass asks again.
@@ -692,9 +541,8 @@ BookOrbitDeviceScan::Summary BookOrbitDeviceScan::run(bool (*cancelled)(), const
     Storage.remove(STATE_TMP_PATH);
   }
   Storage.remove(WORK_PATH);
-  LOG_INF("BookOrbit", "Device scan: asked=%u matched=%u moved=%u duplicates=%u remembered=%u%s (%lu ms)",
-          static_cast<unsigned>(run->asked), static_cast<unsigned>(run->matched), static_cast<unsigned>(run->moved),
-          static_cast<unsigned>(run->duplicates), static_cast<unsigned>(run->remembered),
+  LOG_INF("BookOrbit", "Device scan: asked=%u matched=%u remembered=%u%s (%lu ms)", static_cast<unsigned>(run->asked),
+          static_cast<unsigned>(run->matched), static_cast<unsigned>(run->remembered),
           workDone || !haveWork ? "" : " incomplete", millis() - startMs);
-  return Summary{run->matched, run->moved, run->duplicates};
+  return Summary{run->matched};
 }

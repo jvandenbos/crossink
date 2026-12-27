@@ -15,6 +15,8 @@ using pages::Widget;
 
 namespace {
 constexpr char kPath[] = "/.crosspoint/bookorbit_home_pages.bin";
+constexpr char kTemporary[] = "/.crosspoint/bookorbit_home_pages.tmp";
+constexpr char kBackup[] = "/.crosspoint/bookorbit_home_pages.bin.bak";
 constexpr size_t kHeader = 8;
 constexpr size_t kPageRecord = 3 + 2 * pages::kMaxSlots + pages::kNameSize;
 constexpr size_t kPagesStart = kHeader + 1;
@@ -527,4 +529,70 @@ TEST_F(BookOrbitHomePagesTest, TheEditorGoesThroughTheCustomLayoutsInUse) {
   EXPECT_EQ(pages::layoutAtPosition(config, kBuiltIn + 2), Layout::Home);
   EXPECT_EQ(pages::layoutAtPosition(config, -1), pages::customLayout(3));
   EXPECT_FALSE(pages::layoutInUse(config, 1));
+}
+
+TEST_F(BookOrbitHomePagesTest, WriteOrRenameFailureKeepsLastGoodPagesAndAllowsRetry) {
+  pages::Config draft, loaded;
+  pages::renamePage(draft, 1, "Original");
+  ASSERT_TRUE(pages::save(draft));
+  pages::renamePage(draft, 1, "Draft");
+  Storage.failNextWrite();
+  EXPECT_FALSE(pages::save(draft));
+  ASSERT_TRUE(pages::load(loaded));
+  EXPECT_STREQ(loaded.pages[1].name, "Original");
+  for (const auto* path : {kPath, kTemporary}) {
+    Storage.failNextRenameFrom(path);
+    EXPECT_FALSE(pages::save(draft));
+    ASSERT_TRUE(pages::load(loaded));
+    EXPECT_STREQ(loaded.pages[1].name, "Original");
+  }
+  ASSERT_TRUE(pages::save(draft));
+  ASSERT_TRUE(pages::load(loaded));
+  EXPECT_STREQ(loaded.pages[1].name, "Draft");
+  EXPECT_FALSE(Storage.exists(kBackup));
+}
+
+TEST_F(BookOrbitHomePagesTest, ReadsBackupEvenWhenRollbackRenameFails) {
+  pages::Config draft, loaded;
+  pages::renamePage(draft, 1, "Original");
+  ASSERT_TRUE(pages::save(draft));
+  pages::renamePage(draft, 1, "Draft");
+  Storage.failNextRenameFrom(kTemporary);
+  Storage.failNextRenameFrom(kBackup);
+  EXPECT_FALSE(pages::save(draft));
+  ASSERT_TRUE(Storage.exists(kBackup));
+  Storage.failNextRenameFrom(kBackup);
+  ASSERT_TRUE(pages::load(loaded));
+  EXPECT_STREQ(loaded.pages[1].name, "Original");
+  ASSERT_TRUE(pages::load(loaded));
+  EXPECT_TRUE(Storage.exists(kPath));
+  EXPECT_FALSE(Storage.exists(kBackup));
+}
+
+TEST_F(BookOrbitHomePagesTest, InterruptedPublicationWithBothFilesRestoresCommittedPages) {
+  pages::Config config;
+  pages::renamePage(config, 1, "Original");
+  ASSERT_TRUE(pages::save(config));
+  ASSERT_TRUE(Storage.rename(kPath, kBackup));
+  Storage.put(kPath, {0});
+  ASSERT_TRUE(pages::load(config));
+  EXPECT_STREQ(config.pages[1].name, "Original");
+  EXPECT_FALSE(Storage.exists(kBackup));
+}
+
+TEST_F(BookOrbitHomePagesTest, QuietHomeIsOptInAndPreservesOtherPagesAndCustomizations) {
+  pages::Config config;
+  pages::renamePage(config, 1, "Books");
+  ASSERT_TRUE(pages::useQuietHome(config));
+  ASSERT_TRUE(pages::save(config));
+  ASSERT_TRUE(pages::load(config));
+  const auto page = pages::shownPage(config, 0, {});
+  EXPECT_EQ(page.layout, Layout::Reading);
+  EXPECT_EQ(widgetCount(page), 2);
+  EXPECT_EQ(page.widgets[0], Widget::CurrentBook);
+  EXPECT_EQ(page.widgets[2], Widget::AlsoReading);
+  EXPECT_STREQ(config.pages[1].name, "Books");
+  config.pages[0].page.widgets[0] = Widget::Streak;
+  EXPECT_FALSE(pages::useQuietHome(config));
+  EXPECT_EQ(config.pages[0].page.widgets[0], Widget::Streak);
 }

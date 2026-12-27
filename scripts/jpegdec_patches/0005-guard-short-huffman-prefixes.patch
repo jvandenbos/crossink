@@ -1,0 +1,30 @@
+--- a/src/jpeg.inl
++++ b/src/jpeg.inl
+@@ -924,5 +924,5 @@
+                 {
+                     //               if (iBitNum > 6) // do long table
+-                    if ((cc >> (iBitNum-5)) == 0x1f) // first 5 bits are 1 - use long table
++                    if (iBitNum >= 5 && (cc >> (iBitNum-5)) == 0x1f) // first 5 bits are 1 - use long table
+                     {
+                         count = iMaxLength - iBitNum;
+@@ -1012,5 +1012,5 @@
+                 while (iLen)
+                 {
+-                    if ((cc >> (iBitNum-4)) == 0xf) // first 4 bits are 1 - use long table
++                    if (iBitNum >= 4 && (cc >> (iBitNum-4)) == 0xf) // first 4 bits are 1 - use long table
+                     {
+                         count = 16 - iBitNum;
+@@ -1113,5 +1113,5 @@
+                 {
+                     //               if (iBitNum > 6) // do long table
+-                    if ((cc >> (iBitNum-5)) == 0x1f) // first 5 bits are 1 - use long table
++                    if (iBitNum >= 5 && (cc >> (iBitNum-5)) == 0x1f) // first 5 bits are 1 - use long table
+                     {
+                         count = iMaxLength - iBitNum;
+@@ -1198,5 +1198,5 @@
+                 while (iLen)
+                 {
+-                    if ((cc >> (iBitNum-6)) == 0x3f) // first 6 bits are 1 - use long table
++                    if (iBitNum >= 6 && (cc >> (iBitNum-6)) == 0x3f) // first 6 bits are 1 - use long table
+                     {
+                         count = 16 - iBitNum;

@@ -39,15 +39,13 @@ int ReaderActivity::initialRefreshCountdown() const {
 
 ReaderActivity::EpubOpenResult ReaderActivity::loadEpub(const std::string& path) {
   EpubOpenResult result;
-  if (!Storage.exists(path.c_str())) {
-    LOG_ERR("READER", "File does not exist: %s", path.c_str());
-    return result;
-  }
-
   // A catalog update a reset interrupted: the copy it replaced still holds the book's state.
   if (BookUpdateMigration::pending(path)) {
     GfxRenderer::FrameBufferLoan loan(renderer);
-    BookUpdateMigration::begin(path, /*renderCacheIsOld=*/false);
+    if (!BookUpdateMigration::begin(path, /*renderCacheIsOld=*/false)) return result;
+  } else if (!Storage.exists(path.c_str())) {
+    LOG_ERR("READER", "File does not exist: %s", path.c_str());
+    return result;
   }
 
   auto epub = makeUniqueNoThrow<Epub>(path, "/.crosspoint");
@@ -87,7 +85,7 @@ ReaderActivity::EpubOpenResult ReaderActivity::loadEpub(const std::string& path)
   renderer.setOrientation(previousOrientation);
   if (loaded) {
     // After an update, before anything reads the highlights: orphans those whose chapter changed.
-    BookUpdateMigration::finish(*epub);
+    if (!BookUpdateMigration::finish(*epub)) return result;
     result.epub = std::move(epub);
     result.failure = Epub::OpenFailure::None;
     return result;

@@ -91,6 +91,8 @@ class HomeActivity final : public Activity {
     NamePage,
     RenamePage,
     DeletePage,
+    ResetPage,
+    DeleteLayout,
     RestorePages,
     Layouts,
     LayoutActions,
@@ -102,6 +104,7 @@ class HomeActivity final : public Activity {
   int pendingEditorSlot = 0;
   int pendingEditorLayout = 0;
   int pendingPageMove = 0;
+  bool refreshListsAfterSave = false;
   BookOrbitHomePages::Template pendingPageTemplate = BookOrbitHomePages::Template::Empty;
   // The collections or SmartScopes the shelf list shows, while it is open: at most 64 of
   // 67 bytes.
@@ -197,7 +200,8 @@ class HomeActivity final : public Activity {
   // Pages after Home: added from a template and named, renamed, deleted.
   void openBookOrbitNewPage();
   void openBookOrbitPageName(bool renaming);
-  void openBookOrbitPageDeletion();
+  void confirmBookOrbitChange(EditorPopup action);
+  void openBookOrbitSaveFailure();
   void openBookOrbitRestorePages();
   // The layouts drawn on the device, and the drawing of one over the page on screen.
   void openBookOrbitLayouts();

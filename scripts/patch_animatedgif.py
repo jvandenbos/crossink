@@ -66,7 +66,7 @@ COPY_OLD = """            while (buf < pEnd) {
             }
 """
 
-COPY_NEW = """#ifdef ALLOWS_UNALIGNED
+COPY_BOUNDED = """#ifdef ALLOWS_UNALIGNED
             while (pEnd - buf >= (int)sizeof(BIGUINT)) {
                 BIGUINT tmp = *(BIGUINT *) s;
                 s += sizeof(BIGUINT);
@@ -75,6 +75,13 @@ COPY_NEW = """#ifdef ALLOWS_UNALIGNED
             }
 #endif
             while (buf < pEnd) {
+                *buf++ = *s++;
+            }
+"""
+
+
+# The previous bounded loop still dereferenced unaligned BIGUINT pointers.
+COPY_NEW = """            while (buf < pEnd) {
                 *buf++ = *s++;
             }
 """
@@ -125,7 +132,7 @@ def _patch_header(header_path):
 def _patch_decoder(source_path):
     with open(source_path, "r", encoding="utf-8") as file:
         original = file.read()
-    text = original
+    text = original.replace(COPY_BOUNDED, COPY_NEW)
     for name, before, after in (
         ("global palette", PALETTE_OLD, PALETTE_NEW),
         ("bounded scanline copy", COPY_OLD, COPY_NEW),
@@ -156,8 +163,18 @@ def _patch_frame_timer(source_path):
     return True
 
 
+def _patch_reads(header):
+    import importlib.util
+    base = os.path.join(env["PROJECT_DIR"], "scripts") if "env" in globals() and env is not None else os.path.dirname(os.path.abspath(__file__))
+    spec = importlib.util.spec_from_file_location("decoder_reads", os.path.join(base, "decoder_reads.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.patch_reads(header)
+
+
 def patch_library(library_path):
     source = os.path.join(library_path, "src")
+    _patch_reads(os.path.join(source, "AnimatedGIF.h"))
     return (
         _patch_header(os.path.join(source, "AnimatedGIF.h"))
         and _patch_decoder(os.path.join(source, "gif.inl"))

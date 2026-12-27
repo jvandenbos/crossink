@@ -23,6 +23,7 @@ FIXTURE = r'''
 #include <iostream>
 #include <limits>
 #include "ReadingSessionStats.h"
+#include "ReadingTrail.h"
 #define LOG_ERR(...) ((void)0)
 bool bookFails=false, globalFails=false, dailyFails=false, journalFails=false;
 bool s_blockDestructiveSave=false, lockHeld=false, restartFails=false;
@@ -61,6 +62,7 @@ struct Reader {
   ReadingSessionDates readingSessionDates;
   ReadingStatsDateTime pageStartLocalDateTime;
   uint32_t sessionReadingSeconds=60,currentPageSeconds=5;
+  ReadingTrail::Detour detour;
   bool progressFails=false,linksFail=false,lowMemoryPartialRestartAttempted=false,automaticPageTurnActive=false;
   int currentSpineIndex=0,resumes=0,updates=0;
   Journal readingSessionJournal;
@@ -153,6 +155,9 @@ template<class T> void checkpoints(){
  assert(disabled.saveProgressBeforeRestart());assert(savedGlobal.totalReadingSeconds==50);
 }
 int main(){
+ reset(); EpubReaderActivity exploring; exploring.detour.begin({1,2,20});
+ {RenderLock held(exploring);assert(!exploring.retryLayout(1,0,20,"exploring"));}
+ assert(restarts==0 && armed==0);
  checkpoints<EpubReaderActivity>();checkpoints<XtcReaderActivity>();
  reset();restartFails=true;EpubReaderActivity cancelled;
  {RenderLock held(cancelled);assert(!cancelled.retryLayout(1,0,20,"flush failed"));}

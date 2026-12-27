@@ -331,3 +331,36 @@ TEST_F(BookOrbitDownloadIndexTest, RestoresTheBackupAfterAnInterruptedSave) {
   EXPECT_EQ(lookup(1), bookPath(1));
   EXPECT_TRUE(Storage.exists(INDEX_PATH));
 }
+
+TEST_F(BookOrbitDownloadIndexTest, ScanKeepsBothEditionsAndTheIndexedPath) {
+  const std::string original = "/Books/Title.epub";
+  const std::string other = "/Inbox/Title.epub";
+  const std::string alias = "/Books/title.epub";
+  putBook(original, 101);
+  putBook(other, 99);
+  BookOrbitDownloadIndex::record(1, original);
+  BookOrbitDownloadIndex::Download matches[] = {{1, &other}, {1, &alias}};
+  BookOrbitDownloadIndex::recordRecognised(matches, 2);
+  EXPECT_EQ(lookup(1), original);
+  ASSERT_NE(Storage.bytes(original), nullptr);
+  ASSERT_NE(Storage.bytes(other), nullptr);
+  EXPECT_EQ(Storage.bytes(original)->size(), 101u);
+  EXPECT_EQ(Storage.bytes(other)->size(), 99u);
+}
+
+TEST_F(BookOrbitDownloadIndexTest, ScanReplacesStaleIndexWithFirstMatchWithoutMovingFiles) {
+  const std::string previous = "/Books/Title.epub";
+  const std::string first = "/Inbox/Title.epub";
+  const std::string second = "/Read/Title.epub";
+  putBook(previous, 101);
+  BookOrbitDownloadIndex::record(1, previous);
+  putBook(previous, 10);
+  putBook(first, 102);
+  putBook(second, 103);
+  BookOrbitDownloadIndex::Download matches[] = {{1, &first}, {1, &second}};
+  BookOrbitDownloadIndex::recordRecognised(matches, 2);
+  EXPECT_EQ(lookup(1), first);
+  EXPECT_NE(Storage.bytes(previous), nullptr);
+  EXPECT_NE(Storage.bytes(first), nullptr);
+  EXPECT_NE(Storage.bytes(second), nullptr);
+}

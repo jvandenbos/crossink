@@ -20,8 +20,8 @@ class HalFrontlight {
   bool present() const { return manager.present(); }
   bool hasColorTemperature() const { return manager.hasColorTemperature(); }
 
-  // Brightness as 0-100 (total light on a warm/cool pair). Setting a value
-  // while off leaves the light off; it is applied on the next on().
+  // Zero switches off without losing the last positive level. Setting a positive
+  // level while off keeps it ready for the next setOn(true).
   void setBrightness(uint8_t percent);
   // Warm/cool mix, 0 = cool .. 100 = warm. No-op on single-channel boards.
   void setWarmth(uint8_t warmPercent);

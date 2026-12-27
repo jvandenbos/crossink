@@ -7,7 +7,8 @@
 
 /**
  * Smart sync's memory: what this device saw at the end of its last successful sync of a
- * book, one 18-byte file beside the book's stats queue. It holds the server's progress
+ * book, one 18-byte file per server, username and content ID. Unscoped markers are ignored.
+ * It holds the server's progress
  * timestamp and the position both sides were left at, which together answer the one
  * question the automatic decision needs -- has the server moved since we were last
  * here? -- and that progress percentages alone cannot. No readable marker means no

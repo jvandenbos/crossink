@@ -79,6 +79,7 @@ class MappedInputManager {
   // Menus follow the screen rotation independently of reader page-turn preferences.
   // Publish while holding RenderLock, before drawing can temporarily rotate the renderer.
   void setMenuMode(bool enabled);
+  void setReaderChild(bool enabled) { readerChild = enabled; }
   bool isMenuMode() const { return navigationContext.load(std::memory_order_relaxed) & MENU_MODE; }
   void setPowerAsConfirmInReaderMode(bool enabled) { powerAsConfirmInReaderMode = enabled; }
 #if CROSSINK_APP_CAP_TOUCH
@@ -281,6 +282,7 @@ class MappedInputManager {
   HalGPIO& gpio;
   const GfxRenderer& renderer;
   bool readerMode = false;
+  bool readerChild = false;
   static constexpr uint8_t MENU_MODE = 4;
   // One atomic snapshot keeps the input context and its stable screen rotation together.
   std::atomic<uint8_t> navigationContext{0};

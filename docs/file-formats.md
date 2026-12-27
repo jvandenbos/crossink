@@ -1166,7 +1166,7 @@ Binary layout:
 
 `bookorbit_annotations.bin` lives in the book's content-keyed state directory,
 `/.crosspoint/book_<contentHash>/`, together with `bookorbit_bookmarks.bin`,
-`bookorbit_stats.bin` and `bookorbit_sync.bin`, so all of it follows the book through
+`bookorbit_stats.bin` and `bookorbit_sync_v2_<16hex>.bin`, so all of it follows the book through
 moves and renames. Earlier releases kept these files in the book's path-keyed render
 cache directory; the first sync or position mint after the update moves them over. The
 file holds what BookOrbit needs to identify each highlight: the KOReader xpointer the
@@ -1319,9 +1319,22 @@ Binary layout (all little-endian):
   - `[14]` `flags` (`uint8_t`, bit0 = clock was approximate / not NTP-confirmed)
   - `[15]` reserved
 
-## `bookorbit_sync.bin`
+## `reading-trail.bin`
 
-`bookorbit_sync.bin` is BookOrbit Smart sync's memory of a book, in the book's
+The EPUB layout cache holds 1,560 bytes, little endian. The header is
+`TRL1`, a 16-bit count and a 16-bit next index. One pin and a ring of 96
+places follow. Each place has four 16-bit fields (spine index, page index,
+page count and reserved), then a 32-bit visible-text offset (all ones if
+unknown) and a 32-bit page fingerprint. A zero page count means no pin.
+Text and queries are absent. This cache can be rebuilt locally.
+
+## `bookorbit_sync_v2_<16hex>.bin`
+
+The suffix is 64-bit FNV-1a over the configured base URL, username and book
+state directory, each followed by a zero byte. This separates sync histories.
+The old unscoped `bookorbit_sync.bin` is ignored. The payload format is unchanged.
+
+`bookorbit_sync_v2_<16hex>.bin` is BookOrbit Smart sync's memory of a book, in the book's
 content-keyed state directory (`/.crosspoint/book_<contentHash>/`): what this device saw
 at the end of its last successful sync of the book. Every sync that settles the progress
 rewrites it (an upload, an applied server position, or both sides found at the same
@@ -1399,18 +1412,16 @@ compared it with the new copy (`src/util/BookUpdateMigration.cpp`). Only a book 
 gets one.
 
 The download keeps the replaced file at `<book>.epub.old` (`DownloadOptions::keepReplaced`).
-`BookUpdateMigration::begin` then moves the clipping file, the bookmark file and
-`book_<contentHash>/` from the old copy's content hash to the new one's, writes this list of the
-old copy's chapters, rewinds the upload watermarks of `bookorbit_annotations.bin` and
-`bookorbit_bookmarks.bin` to 1 (every record goes up again), clears the render cache and removes
-`<book>.epub.old`, last. A reset before that leaves `<book>.epub.old`, and the next open of the
-book or the next download to its path runs it again. Right after the download the old spine is
-read from the render cache, still the old copy's; when resuming it is read from the old file.
+If the original name is missing, `BookUpdateMigration::begin` restores the complete old
+copy first. With both editions present, it verifies their content identities, migrates the
+state directory and stores chapter comparison data before moving highlights. It also
+migrates bookmarks, rewinds upload watermarks and clears stale layout data. A failed
+operation leaves the old edition available for retry.
 
-When the reader next opens the book, each spine slot of the old copy is compared with the same
-slot of the new one: a slot whose ZIP entry has the same path and the same CRC-32 in both is
-unchanged, and a highlight in any other slot is listed in `orphaned_clippings.bin`. An empty
-list (the old copy could not be read) orphans every highlight.
+When comparison is needed, the old book stays on the card until `finish` succeeds on
+open. The reader compares each old spine slot against the same new slot by path and ZIP
+CRC-32. Changed chapters contribute their highlights to `orphaned_clippings.bin`. An
+empty legacy list means all chapters changed. Open the book before replacing it again.
 
 Binary layout (all little-endian):
 
@@ -1422,7 +1433,7 @@ Binary layout (all little-endian):
   - `[12-13]` `pathLength` (`uint16_t`)
   - `[14]` `found` (`uint8_t`, 0 when the entry was missing from the ZIP)
 
-A file whose magic or length does not match reads as an empty list.
+If validation fails, rebuild the comparison from the retained edition. Keep the backup if that fails.
 
 ## `/.crosspoint/bookorbit_downloads.bin`
 

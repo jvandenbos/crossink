@@ -27,6 +27,7 @@ using BookOrbitHomeLayout::kRingWidth;
 using BookOrbitHomePages::Widget;
 
 constexpr int kTopBarHeight = 22;
+constexpr int kFooterHeight = 40;
 
 const char* greeting(const ReadingStatsDateTime& now) {
   if (now.hour >= 5 && now.hour < 12) return tr(STR_HOME_GOOD_MORNING);
@@ -58,7 +59,8 @@ BookOrbitHomeUi::BookOrbitHomeUi(GfxRenderer& renderer, const MappedInputManager
     : renderer(renderer), mappedInput(mappedInput) {}
 
 void BookOrbitHomeUi::begin(const Source& source) {
-  BookOrbitHomePages::load(config);
+  // A relayout can follow any edit. Keep its draft until Retry succeeds or the user discards it.
+  if (!unsaved) BookOrbitHomePages::load(config);
   layOut(source);
 }
 
@@ -161,8 +163,11 @@ bool BookOrbitHomeUi::templateShown(const BookOrbitHomePages::Template origin) c
   return true;
 }
 
-// A failed save is logged by the store, and begin() then shows the pages as they were.
-void BookOrbitHomeUi::savePages() { BookOrbitHomePages::save(config); }
+void BookOrbitHomeUi::savePages() { unsaved = !BookOrbitHomePages::save(config); }
+
+void BookOrbitHomeUi::useQuietHome() {
+  if (BookOrbitHomePages::useQuietHome(config)) savePages();
+}
 
 void BookOrbitHomeUi::showPage(const int page) {
   stops.showPage(page);
@@ -649,17 +654,15 @@ void BookOrbitHomeUi::registerTouchTargets() const {
     TouchRegistry::getInstance().add(Rect{stop.x, stop.y, stop.width, stop.height}, i, TouchRegistry::Item);
   }
   if (showRing) return;
-  const int footerY = renderer.getScreenHeight() - UITheme::getInstance().getMetrics().buttonHintsHeight - 40;
+  const int footerY = renderer.getScreenHeight() - kFooterHeight;
   const int footerWidth = renderer.getScreenWidth() / 3;
   if (!drawing()) {
-    TouchRegistry::getInstance().add(Rect{0, footerY, footerWidth, 40}, TAP_PREVIOUS_PAGE, TouchRegistry::Item);
-    TouchRegistry::getInstance().add(Rect{renderer.getScreenWidth() - footerWidth, footerY, footerWidth, 40},
+    TouchRegistry::getInstance().add(Rect{0, footerY, footerWidth, kFooterHeight}, TAP_PREVIOUS_PAGE, TouchRegistry::Item);
+    TouchRegistry::getInstance().add(Rect{renderer.getScreenWidth() - footerWidth, footerY, footerWidth, kFooterHeight},
                                      TAP_NEXT_PAGE, TouchRegistry::Item);
   }
-  if (editing() || drawing()) {
-    TouchRegistry::getInstance().add(Rect{footerWidth, footerY, renderer.getScreenWidth() - 2 * footerWidth, 40},
-                                     TAP_DONE, TouchRegistry::Item);
-  }
+  TouchRegistry::getInstance().add(Rect{footerWidth, footerY, renderer.getScreenWidth() - 2 * footerWidth, kFooterHeight},
+                                   editing() || drawing() ? TAP_DONE : TAP_MENU, TouchRegistry::Item);
 }
 
 void BookOrbitHomeUi::drawRing(const int stopIndex, const bool state) const {
@@ -678,7 +681,7 @@ void BookOrbitHomeUi::drawTopBar() const {
       nullptr);
 }
 
-void BookOrbitHomeUi::drawNavigation(const int page) const {
+void BookOrbitHomeUi::drawNavigation() const {
   if (showRing) {
     const auto labels =
         drawing() ? mappedInput.mapLabels(tr(STR_DONE), tr(STR_SELECT), tr(STR_DIR_LEFT), tr(STR_DIR_RIGHT))
@@ -692,17 +695,12 @@ void BookOrbitHomeUi::drawNavigation(const int page) const {
   // While editing, the arrows go through the layouts, which wrap around, and the middle
   // ends the edit; a drawing has only the middle.
   const int currentPage = stops.currentPageIndex();
-  const int y = renderer.getScreenHeight() - 40;
+  const int y = renderer.getScreenHeight() - kFooterHeight;
   if (!drawing() && (editing() || currentPage > 0)) drawLucideIcon(renderer, icon_home_prev_24, kMargin + 2, y + 8);
   if (!drawing() && (editing() || currentPage < stops.pageCount() - 1)) {
     drawLucideIcon(renderer, icon_home_next_24, renderer.getScreenWidth() - kMargin - 26, y + 8);
   }
-  char name[BookOrbitHomePages::kNameSize];
-  if (editing() || drawing()) {
-    snprintf(name, sizeof(name), "%s", tr(STR_DONE));
-  } else {
-    pageName(page, name, sizeof(name));
-  }
+  const char* name = editing() || drawing() ? tr(STR_DONE) : tr(STR_MENU);
   const int width = renderer.getTextWidth(UI_10_FONT_ID, name, EpdFontFamily::BOLD);
   renderer.drawText(UI_10_FONT_ID, (renderer.getScreenWidth() - width) / 2, y + 7, name, true, EpdFontFamily::BOLD);
 }
@@ -759,7 +757,7 @@ void BookOrbitHomeUi::paintPage(const int page) {
       }
     }
   }
-  drawNavigation(page);
+  drawNavigation();
 }
 
 // A slot left to fill: its size in cells and a plus, in a dotted frame.

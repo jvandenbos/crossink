@@ -309,7 +309,10 @@ Result scan(AssetCatalog::Kind kind, const AssetCatalog::Entry& entry, Source& s
   const char* path = source.path;
   // Derive this from the selected logical path, including manual filenames.
   // Discovery remains read-only even when the published bytes are current.
-  std::snprintf(work.candidate, sizeof(work.candidate), "%s.old", path);
+  const size_t pathLength = std::strlen(path);
+  if (pathLength + sizeof(".old") > sizeof(work.candidate)) return failure(Result::Invalid);
+  std::memcpy(work.candidate, path, pathLength);
+  std::memcpy(work.candidate + pathLength, ".old", sizeof(".old"));
   const bool recoveryNeeded = !Storage.exists(path);
   std::string pending;
   source.recoveryPending =

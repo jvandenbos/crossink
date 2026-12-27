@@ -28,6 +28,14 @@ void* operator new(const size_t size) {
   throw std::bad_alloc();
 }
 
+// Keep the test allocation counter and the nothrow path on the same allocator.
+void* operator new(const size_t size, const std::nothrow_t&) noexcept {
+  if (countHeapAllocations) heapAllocationCount++;
+  return std::malloc(size ? size : 1);
+}
+
+void operator delete(void* allocation, const std::nothrow_t&) noexcept { std::free(allocation); }
+
 void operator delete(void* allocation) noexcept { std::free(allocation); }
 
 void operator delete(void* allocation, size_t) noexcept { std::free(allocation); }
