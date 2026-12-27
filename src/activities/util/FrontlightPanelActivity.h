@@ -18,7 +18,7 @@ struct Rect;
 // upper third of the screen) with brightness and warmth sliders driving the
 // light live, plus an on/off toggle with a frontlight icon. It renders as an overlay —
 // the content underneath stays on screen below the panel, and a tap there
-// dismisses it. State is persisted once on exit (SPIFFS write throttling).
+// dismisses it. Switch changes save immediately. Slider writes are coalesced.
 class FrontlightPanelActivity final : public Activity {
   // The sun toggle, two sliders, and four -/+ targets need seven interaction
   // slots. Keep small headroom for the panel's fixed controls.
@@ -32,7 +32,11 @@ class FrontlightPanelActivity final : public Activity {
 
   uint8_t brightness = 60;
   uint8_t warmth = 50;
-  bool observedLightOn = false;  // redraw tracking only; the HAL owns live on/off state
+  bool observedLightOn = false;  // last switch state observed by the drawer
+  bool lightEditPending = false;
+  uint32_t lastLightEditMs = 0;
+  void noteLightEdit();
+  bool commitLightEdit();
   FrontlightPanelContext context;
   FrontlightDrawerState drawerState{};
   OptionPopup optionPopup;

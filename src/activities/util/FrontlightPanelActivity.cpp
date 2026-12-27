@@ -1,5 +1,6 @@
 #include "FrontlightPanelActivity.h"
 
+#include <Arduino.h>
 #include <CrossInkHalFrontlight.h>
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
@@ -104,23 +105,32 @@ void FrontlightPanelActivity::onEnter() {
   requestUpdate();
 }
 
-void FrontlightPanelActivity::onExit() {
-  // Debounced persistence: one SPIFFS write on close, never per slider tick.
-  const bool inversionChanged = initialInversion != static_cast<bool>(SETTINGS.screenInverted);
-  const bool touchscreenChanged = initialTouchscreenDisabled != static_cast<bool>(SETTINGS.disableReaderTouchscreen);
-  const bool frontlightChanged = !context.showReaderDetails &&
-                                 (SETTINGS.frontlightBrightness != brightness || SETTINGS.frontlightWarmth != warmth ||
-                                  SETTINGS.frontlightOn != (Frontlight.isOn() ? 1 : 0));
-  if (frontlightChanged || inversionChanged || touchscreenChanged) {
-    if (!context.showReaderDetails) {
-      SETTINGS.frontlightBrightness = brightness;
-      SETTINGS.frontlightWarmth = warmth;
-      SETTINGS.frontlightOn = Frontlight.isOn() ? 1 : 0;
-    }
-    // The drawer can be opened over a dictionary or another reader child.
-    // Find the owning reader so its per-book values stay out of the global file.
+void FrontlightPanelActivity::noteLightEdit() {
+  lightEditPending = true;
+  lastLightEditMs = millis();
+  // A reset can skip onExit. Commit a switch transition even during a drag.
+  if (SETTINGS.frontlightOn != observedLightOn) {
+    SETTINGS.frontlightOn = observedLightOn;
+    commitLightEdit();
     activityManager.persistGlobalSettings();
   }
+}
+
+bool FrontlightPanelActivity::commitLightEdit() {
+  // Quick Lock temporarily blanks the hardware. Only persist a user edit and
+  // use the switch value captured at that edit, never the output at shutdown.
+  if (!lightEditPending) return false;
+  lightEditPending = false;
+  if (SETTINGS.frontlightBrightness == brightness && SETTINGS.frontlightWarmth == warmth) return false;
+  SETTINGS.frontlightBrightness = brightness;
+  SETTINGS.frontlightWarmth = warmth;
+  return true;
+}
+
+void FrontlightPanelActivity::onExit() {
+  const bool inversionChanged = initialInversion != static_cast<bool>(SETTINGS.screenInverted);
+  const bool touchscreenChanged = initialTouchscreenDisabled != static_cast<bool>(SETTINGS.disableReaderTouchscreen);
+  if (commitLightEdit() || inversionChanged || touchscreenChanged) activityManager.persistGlobalSettings();
   mappedInput.setReaderTouchscreenOverride(false);
   mappedInput.setTouchscreenRecoveryOverride(previousTouchscreenRecoveryOverride);
   Activity::onExit();
@@ -141,6 +151,7 @@ void FrontlightPanelActivity::onBrightnessEvent(const fui::ActionEvent& event, v
   // Adjusting brightness while off is an obvious "I want light" intent.
   Frontlight.setOn(true);
   self->observedLightOn = true;
+  self->noteLightEdit();
 }
 
 void FrontlightPanelActivity::onWarmthEvent(const fui::ActionEvent& event, void* user) {
@@ -148,6 +159,7 @@ void FrontlightPanelActivity::onWarmthEvent(const fui::ActionEvent& event, void*
   if (event.dragPermille < 0) return;
   self->warmth = percentFromPermille(event.dragPermille);
   Frontlight.setWarmth(self->warmth);
+  self->noteLightEdit();
 }
 
 void FrontlightPanelActivity::onBrightnessStepEvent(const fui::ActionEvent& event, void* user) {
@@ -179,6 +191,7 @@ void FrontlightPanelActivity::adjustBrightness(const int delta) {
   Frontlight.setBrightness(brightness);
   Frontlight.setOn(true);
   observedLightOn = true;
+  noteLightEdit();
   requestUpdate();
 }
 
@@ -189,12 +202,14 @@ void FrontlightPanelActivity::adjustWarmth(const int delta) {
   if (next == warmth) return;
   warmth = static_cast<uint8_t>(next);
   Frontlight.setWarmth(warmth);
+  noteLightEdit();
   requestUpdate();
 }
 
 void FrontlightPanelActivity::toggleLight() {
   Frontlight.setOn(!Frontlight.isOn());
   observedLightOn = Frontlight.isOn();
+  noteLightEdit();
   requestUpdate();
 }
 
@@ -330,6 +345,9 @@ bool FrontlightPanelActivity::handleHomeGesture() {
 }
 
 void FrontlightPanelActivity::loop() {
+  if (lightEditPending && millis() - lastLightEditMs >= 400 && commitLightEdit()) {
+    activityManager.persistGlobalSettings();
+  }
   if (optionPopup.handleInput(mappedInput, [this] { requestUpdate(); })) return;
 
   // A power-button shortcut can change the light globally while this panel is

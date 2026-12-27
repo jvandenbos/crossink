@@ -5,6 +5,18 @@ records only its own additions. Each release states the CrossInk version it is b
 on; for everything inherited from upstream, see the
 [CrossInk changelog](https://github.com/uxjulia/CrossInk/blob/main/CHANGELOG.md).
 
+## [v2.0.0+bookorbit.2.jan.1] - 2026-12-27
+
+Based on CrossInk v2.0.0.
+
+### Fixed
+
+- The light drawer remembers switch changes before it closes. Quick Lock can blank the light without changing the saved switch. Slider adjustments save after a short pause.
+
+### Added
+
+- USB status reports the live switch, saved switch and brightness for restart checks.
+
 ## [v2.0.0+bookorbit.2] - 2026-12-01
 
 Based on CrossInk v2.0.0.

@@ -60,3 +60,13 @@ test/integration/seed-manifest.json
 
 # Native simulator device identity (outside its SD root)
 .crossink-device-secret
+
+# Local configuration and device backups
+.env
+.env.*
+*.key
+*.pem
+*.sqlite*
+*.db
+/backups/
+/*.bin

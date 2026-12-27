@@ -16,6 +16,7 @@ extern GfxRenderer renderer;
 #include <AppVersion.h>
 #include <Arduino.h>
 #include <BookKey.h>
+#include <CrossInkHalFrontlight.h>
 #include <FsHelpers.h>
 #include <HalStorage.h>
 #include <LibraryBuilder.h>
@@ -343,12 +344,14 @@ bool removeRecursive(const char* path, size_t depth = 0) {
 bool handleStatus() {
   char reader[32]{};
   UsbProgressSync::readerId(reader, sizeof(reader));
-  char response[224];
+  char response[256];
   snprintf(response, sizeof(response),
            "STATUS:protocol=1,progress_sync=1,sync_extras=1,sync_book_scope=1,sync_current=1,sync_reader=%s,device=%s,"
-           "firmware=%s,"
+           "firmware=%s,light=%u,saved=%u,level=%u,"
            "free=%u,largest=%u\n",
-           reader, CROSSINK_FIRMWARE_DEVICE_TYPE, AppVersion::version(), ESP.getFreeHeap(), ESP.getMaxAllocHeap());
+           reader, CROSSINK_FIRMWARE_DEVICE_TYPE, AppVersion::version(), static_cast<unsigned>(Frontlight.isOn()),
+           static_cast<unsigned>(SETTINGS.frontlightOn), static_cast<unsigned>(Frontlight.brightness()),
+           ESP.getFreeHeap(), ESP.getMaxAllocHeap());
   return writeLine(response);
 }
 
